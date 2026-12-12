@@ -18,8 +18,8 @@
     />
 
     <!-- 底部预留（本机设置，存 localStorage，不进服务端配置）：
-         飞牛手机 App / 安卓浏览器的系统导航条会压住底部菜单（issue IKNAOC），
-         自动档在安卓上默认抬高 48px；不同 ROM 导航条高度不同，可在此手动调 -->
+         默认「自动」不留白（底栏贴底）；个别机型的系统导航条真压住底栏时，
+         可在这里手动抬高，不同 ROM 导航条高度不同。 -->
     <div class="surface rounded-2xl p-4 sm:p-6">
       <div class="flex items-start gap-3">
         <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-brand-500/15 text-brand-600 dark:text-brand-300">
@@ -28,8 +28,8 @@
         <div class="min-w-0 flex-1">
           <h3 class="text-sm font-bold text-foreground">底部预留（手机）</h3>
           <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
-            手机上底部菜单与系统按钮（返回键、导航条）重叠时，在这里抬高底部留白。
-            仅影响本机，换设备后重新设置即可。当前实际预留 {{ insetPx }} 像素。
+            默认「自动」不留白，底部菜单直接贴底。只有个别机型的系统导航条真的压住底栏时，
+            才需要在这里抬高一点。仅影响本机，换设备后重新设置即可。当前实际预留 {{ insetPx }} 像素。
           </p>
           <div class="mt-3 flex flex-wrap gap-1.5">
             <button
@@ -56,8 +56,8 @@
             <h3 class="text-sm font-bold text-foreground">支持作者</h3>
             <p class="mt-1 text-sm leading-relaxed text-muted-foreground">
               这个应用免费、无广告，数据完全保存在你自己的设备上。
-              如果它帮到了你，欢迎请作者喝杯咖啡——金额随意，1 元也是心意；
-              <strong class="text-foreground">不赞赏不影响任何功能</strong>。
+              如果它帮到了你，欢迎按你认可的价值支持；
+              <strong class="text-foreground">不支持也不影响使用，全凭自愿</strong>。
             </p>
             <p v-if="supportStore.donateSupported" class="mt-2 text-xs text-emerald-500">
               ❤ 感谢你的支持，这也太暖了{{ supportStore.supportedVersion ? `（版本 ${supportStore.supportedVersion}）` : '' }}

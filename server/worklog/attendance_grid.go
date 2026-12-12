@@ -38,6 +38,7 @@ import (
 type attendanceGridTotals struct {
 	AttendDays       int     `json:"attend_days"`
 	Days             float64 `json:"days"`
+	WorkDays         float64 `json:"work_days"`
 	Hours            float64 `json:"hours"`
 	Pieces           float64 `json:"pieces"`
 	RestCount        int     `json:"rest_count"`
@@ -47,13 +48,15 @@ type attendanceGridTotals struct {
 	HourAmountCents  int64   `json:"hour_amount_cents,omitempty"`
 	PieceAmountCents int64   `json:"piece_amount_cents,omitempty"`
 	// SubsidyCents / DeductCents：AmountCents 之中「补贴」与「扣款」占了多少，拆项用，勿相加。
-	SubsidyCents int64 `json:"subsidy_cents,omitempty"`
-	DeductCents  int64 `json:"deduct_cents,omitempty"`
+	SubsidyCents     int64 `json:"subsidy_cents,omitempty"`
+	DeductCents      int64 `json:"deduct_cents,omitempty"`
+	PhotoCheckinDays int   `json:"photo_checkin_days,omitempty"`
 }
 
 func (t *attendanceGridTotals) add(o attendanceGridTotals) {
 	t.AttendDays += o.AttendDays
 	t.Days += o.Days
+	t.WorkDays += o.WorkDays
 	t.Hours += o.Hours
 	t.Pieces += o.Pieces
 	t.RestCount += o.RestCount
@@ -64,6 +67,7 @@ func (t *attendanceGridTotals) add(o attendanceGridTotals) {
 	t.PieceAmountCents += o.PieceAmountCents
 	t.SubsidyCents += o.SubsidyCents
 	t.DeductCents += o.DeductCents
+	t.PhotoCheckinDays += o.PhotoCheckinDays
 }
 
 // attendanceGridCell 某工人某天的考勤聚合（同一天多条记录合并）。
@@ -73,6 +77,7 @@ func (t *attendanceGridTotals) add(o attendanceGridTotals) {
 type attendanceGridCell struct {
 	Date         string   `json:"date"`
 	Days         float64  `json:"days"`
+	WorkDays     float64  `json:"work_days"`
 	Hours        float64  `json:"hours"`
 	Pieces       float64  `json:"pieces"`
 	Rest         bool     `json:"rest"`
@@ -81,6 +86,13 @@ type attendanceGridCell struct {
 	SubsidyCents int64    `json:"subsidy_cents,omitempty"`
 	DeductCents  int64    `json:"deduct_cents,omitempty"`
 	Notes        []string `json:"notes,omitempty"`
+	NormalDays   int64    `json:"normal_days"`
+	OvertimeDays int64    `json:"overtime_days"`
+	TotalDays    int64    `json:"total_days"`
+	HasWork      bool     `json:"has_work"`
+	PhotoCheckin bool     `json:"photo_checkin,omitempty"`
+	PhotoOnly    bool     `json:"photo_only"`
+	CheckinSlots []string `json:"checkin_slots,omitempty"`
 }
 
 type attendanceGridWorker struct {
@@ -123,6 +135,10 @@ type attendanceGridAgg struct {
 	days, hours, pieces float64
 	rest                bool
 	attend              bool
+	hasWork             bool
+	normalDays          int64
+	overtimeDays        int64
+	totalDays           int64
 	amountCents         int64
 	dayAmountCents      int64
 	hourAmountCents     int64
@@ -131,12 +147,21 @@ type attendanceGridAgg struct {
 	deductCents         int64
 	recordCount         int
 	notes               []string
+	photoCheckin        bool
+	checkinSlots        []string
 }
 
 // buildAttendanceGrid 按导出参数构建考勤网格。
 //
 // 行顺序与 CSV 导出一致：在职工人按姓名排序，时间段内有记录的已归档工人
 // 也补进来（否则「上月记了工、这月归档」的人会从考勤表消失）。
+
+func cellWorkDaysValue(hasWork bool, days float64) float64 {
+	if !hasWork {
+		return 0
+	}
+	return days
+}
 func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGridData, error) {
 	var workers []Worker
 	wq := db.Where("user_id = ?", spec.dsUID)
@@ -165,6 +190,10 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 	if err := buildRecordQ().Order("worker_id ASC, date ASC, id ASC").Find(&records).Error; err != nil {
 		return nil, err
 	}
+	photoEntries, err := loadPhotoAttendanceEntries(db, spec.dsUID, spec.start, spec.end, spec.pf, spec.photoTeamID, spec.workerID)
+	if err != nil {
+		return nil, err
+	}
 
 	// 补上时间段内有记录、但已不在在职工人列表里的工人。
 	if spec.workerID == 0 {
@@ -177,6 +206,12 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 			if !known[r.WorkerID] {
 				known[r.WorkerID] = true
 				extraIDs = append(extraIDs, r.WorkerID)
+			}
+		}
+		for _, e := range photoEntries {
+			if !known[e.WorkerID] {
+				known[e.WorkerID] = true
+				extraIDs = append(extraIDs, e.WorkerID)
 			}
 		}
 		if len(extraIDs) > 0 {
@@ -197,9 +232,12 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 	// 按工地筛选时只保留该工地有记录的工人：整班人马都挂在某个工地的考勤表上
 	// 会误导对工（「全部工地」不筛选，仍保留在职工人，方便看谁整月没出工）。
 	if spec.pf.enabled && spec.workerID == 0 {
-		seen := make(map[uint]bool, len(records))
+		seen := make(map[uint]bool, len(records)+len(photoEntries))
 		for _, r := range records {
 			seen[r.WorkerID] = true
+		}
+		for _, e := range photoEntries {
+			seen[e.WorkerID] = true
 		}
 		kept := workers[:0]
 		for _, w := range workers {
@@ -235,6 +273,7 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 			cell.rest = true
 			continue
 		}
+		cell.hasWork = true
 		cell.attend = true
 		qty := parseFloat(r.Quantity)
 		switch r.Type {
@@ -244,9 +283,39 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 		case TypeHour:
 			cell.hours += qty
 			cell.hourAmountCents += r.AmountCents
+		case TypeHour2Day:
+			cell.days += parseFloat(r.ConvertedDays)
+			cell.hours += qty
+			cell.dayAmountCents += r.AmountCents
+		case TypeHour2DaySplit:
+			cell.days += float64(r.TotalDays)
+			cell.normalDays += r.NormalDays
+			cell.overtimeDays += r.OvertimeDayCount
+			cell.totalDays += r.TotalDays
+			cell.hours += qty
+			cell.dayAmountCents += r.AmountCents
 		case TypePiece:
 			cell.pieces += qty
 			cell.pieceAmountCents += r.AmountCents
+		}
+	}
+	for _, e := range photoEntries {
+		byDate := agg[e.WorkerID]
+		if byDate == nil {
+			byDate = make(map[string]*attendanceGridAgg)
+			agg[e.WorkerID] = byDate
+		}
+		cell := byDate[e.Date]
+		if cell == nil {
+			cell = &attendanceGridAgg{}
+			byDate[e.Date] = cell
+		}
+		cell.photoCheckin = true
+		cell.checkinSlots = appendUniqueString(cell.checkinSlots, e.Slot)
+		if !cell.hasWork && !cell.attend {
+			cell.attend = true
+			cell.days++
+			cell.recordCount++
 		}
 	}
 
@@ -284,6 +353,7 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 			row.Cells = append(row.Cells, attendanceGridCell{
 				Date:         d,
 				Days:         cell.days,
+				WorkDays:     cellWorkDaysValue(cell.hasWork, cell.days),
 				Hours:        cell.hours,
 				Pieces:       cell.pieces,
 				Rest:         cell.rest,
@@ -292,14 +362,24 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 				SubsidyCents: cell.subsidyCents,
 				DeductCents:  cell.deductCents,
 				Notes:        cell.notes,
+				NormalDays:   cell.normalDays,
+				OvertimeDays: cell.overtimeDays,
+				TotalDays:    cell.totalDays,
+				HasWork:      cell.hasWork,
+				PhotoCheckin: cell.photoCheckin,
+				PhotoOnly:    cell.photoCheckin && !cell.hasWork,
+				CheckinSlots: cell.checkinSlots,
 			})
 			if cell.attend {
 				row.Totals.AttendDays++
 			}
-			if cell.rest {
+			// 休息只在「当天没有出勤」时计数：产品允许同一天既有半天记工又有休息行，
+			// 两笔都计会让「出勤 + 休息」超过当月天数，对工单与月报都说不过去。
+			if cell.rest && !cell.hasWork {
 				row.Totals.RestCount++
 			}
 			row.Totals.Days += cell.days
+			row.Totals.WorkDays += cellWorkDaysValue(cell.hasWork, cell.days)
 			row.Totals.Hours += cell.hours
 			row.Totals.Pieces += cell.pieces
 			row.Totals.AmountCents += cell.amountCents
@@ -309,6 +389,9 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 			row.Totals.PieceAmountCents += cell.pieceAmountCents
 			row.Totals.SubsidyCents += cell.subsidyCents
 			row.Totals.DeductCents += cell.deductCents
+			if cell.photoCheckin {
+				row.Totals.PhotoCheckinDays++
+			}
 		}
 		out.Workers = append(out.Workers, row)
 		out.Total.add(row.Totals)

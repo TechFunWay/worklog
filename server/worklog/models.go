@@ -42,6 +42,33 @@ type Worker struct {
 	UpdatedAt      time.Time `json:"updated_at"`
 }
 
+// ShiftRule 班次规则（全局，老板维护）：把「小时」折成「天」的计价口径。
+// 记工类型为 hour2day 时，折合天数 = 工时 ÷ HoursPerDay，工钱 = 折合天数 × 日单价。
+// 之所以按天计价而不是按小时：粉丝反馈按时薪会出现小数点后多位，他们一律按天算。
+//
+// 同一天白班+夜班记两条记录，各自按自己的班次规则折算后相加（粉丝口径）。
+type ShiftRule struct {
+	ID          uint   `gorm:"primarykey" json:"id"`
+	UserID      uint   `gorm:"index;not null" json:"-"`
+	Name        string `gorm:"not null" json:"name"`          // 白班 / 夜班 / 中班…
+	HoursPerDay string `gorm:"not null" json:"hours_per_day"` // 折算基数（小时），如 8 / 6 / 7.5
+	StartTime   string `json:"start_time"`                    // 起止时间（HH:MM，选填；用于自动算工时）
+	EndTime     string `json:"end_time"`                      // 可跨零点，如 18:00–02:00
+	// OvertimeAfterHours 当天工时超过该值时，超出部分算加班（0=不启用）。
+	// 加班单价默认与日单价同口径折算，见 OvertimeMultiplier。
+	OvertimeAfterHours string `json:"overtime_after_hours"`
+	// OvertimeMultiplier 加班折算倍率（如 1.5 = 1.5 倍日薪/天），空或 1 = 不加成。
+	OvertimeMultiplier string `json:"overtime_multiplier"`
+	// OvertimeHoursPerDay 工时统计专用：加班多少小时算 1 天；空=沿用 HoursPerDay。
+	OvertimeHoursPerDay string `json:"overtime_hours_per_day"`
+	// RoundingMode 工时统计专用：ceil=不足按1天，floor=不足不计，round=四舍五入。
+	RoundingMode string    `gorm:"default:ceil" json:"rounding_mode"`
+	Enabled      bool      `gorm:"default:true" json:"enabled"`
+	SortOrder    int       `gorm:"default:0" json:"sort_order"`
+	CreatedAt    time.Time `json:"created_at"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
 // Project 工地/项目（选填维度）。DayPriceCents/HourPriceCents 是工地默认单价
 // （0=未设置，记工时回落到工人自身单价）；SubsidyCents 是工地默认补贴（分/出勤日）。
 // 「某工人某工地单独定价」见 ProjectWorkerPrice，优先级高于工地默认值。
@@ -120,14 +147,36 @@ type WorkRecord struct {
 	Type           string `gorm:"index;not null" json:"type"`
 	Quantity       string `gorm:"not null" json:"quantity"`
 	UnitPriceCents int64  `json:"unit_price_cents"`
-	WageCents      int64  `json:"wage_cents"`    // 纯工钱 = 数量 × 单价（补贴与扣款之外的部分）
-	SubsidyCents   int64  `json:"subsidy_cents"` // 补贴合计（≥0，与数量无关的一笔钱）
-	SubsidyNote    string `json:"subsidy_note"`  // 补贴说明，如「饭补15+车补10」
-	DeductCents    int64  `json:"deduct_cents"`  // 扣款合计（≥0，迟到/损坏/罚款等）
-	AmountCents    int64  `json:"amount_cents"`  // 应得合计 = Wage + Subsidy - Deduct
-	Note           string `json:"note"`
-	SettlementID   *uint  `gorm:"index" json:"settlement_id"`
-	CreatedBy      uint   `json:"created_by"` // 录入人账号（班组内区分老板/组长代记；扫码报工为 0）
+	// 小时折天（hour2day）专用：折算基数与折合天数。
+	// ConvertedDays 是「工时 ÷ HoursPerDay」的精确结果（最多 4 位小数落库），
+	// 存下来供统计/导出/工资条直接读取，避免各处重算导致口径不一致。
+	ShiftRuleID   *uint  `gorm:"index" json:"shift_rule_id"`
+	ShiftRuleName string `json:"shift_rule_name"` // 班次名称快照（规则改名/删除后仍可追溯）
+	HoursPerDay   string `json:"hours_per_day"`   // 折算基数快照，如 "8" / "6"
+	ConvertedDays string `json:"converted_days"`  // 折合天数，如 "3" / "0.6667"
+	// 加班：当天工时超出 OvertimeAfterHours 的部分，按倍率另算。
+	OvertimeHours      string `json:"overtime_hours"`
+	OvertimeDays       string `json:"overtime_days"`
+	OvertimeMultiplier string `json:"overtime_multiplier"`
+	// 工时统计（hour2day_split）专用快照：正常/加班工时、各自基数、整数天与取整方式。
+	NormalHours         string `json:"normal_hours"`
+	NormalHoursPerDay   string `json:"normal_hours_per_day"`
+	OvertimeHoursPerDay string `json:"overtime_hours_per_day"`
+	NormalDays          int64  `json:"normal_days"`
+	OvertimeDayCount    int64  `json:"overtime_day_count"`
+	TotalDays           int64  `json:"total_days"`
+	RoundingMode        string `json:"rounding_mode"`
+	RuleID              *uint  `gorm:"index" json:"rule_id"`
+	RuleVersion         int    `json:"rule_version"`
+	RuleSnapshot        string `json:"rule_snapshot"`
+	WageCents           int64  `json:"wage_cents"`    // 纯工钱 = 数量 × 单价（补贴与扣款之外的部分）
+	SubsidyCents        int64  `json:"subsidy_cents"` // 补贴合计（≥0，与数量无关的一笔钱）
+	SubsidyNote         string `json:"subsidy_note"`  // 补贴说明，如「饭补15+车补10」
+	DeductCents         int64  `json:"deduct_cents"`  // 扣款合计（≥0，迟到/损坏/罚款等）
+	AmountCents         int64  `json:"amount_cents"`  // 应得合计 = Wage + Subsidy - Deduct
+	Note                string `json:"note"`
+	SettlementID        *uint  `gorm:"index" json:"settlement_id"`
+	CreatedBy           uint   `json:"created_by"` // 录入人账号（班组内区分老板/组长代记；扫码报工为 0）
 	// 审核流：默认 approved 兼容历史数据；员工/扫码提交先落 pending。
 	Status        string     `gorm:"default:approved;index" json:"status"`
 	Source        string     `gorm:"default:manual" json:"source"` // manual / qr / batch
@@ -271,7 +320,7 @@ type SettlementPayment struct {
 }
 
 func init() {
-	database.RegisterModels(&Worker{}, &Project{}, &ProjectWorkerPrice{}, &PieceItem{}, &WorkRecord{}, &Advance{}, &Settlement{}, &SettlementPayment{}, &EntryCode{})
+	database.RegisterModels(&Worker{}, &Project{}, &ProjectWorkerPrice{}, &PieceItem{}, &WorkRecord{}, &Advance{}, &Settlement{}, &SettlementPayment{}, &EntryCode{}, &ShiftRule{})
 	database.RegisterUserDeleteGuard(hasWorklogData)
 	database.RegisterUserDeleteCleanup(cleanupWorklogUserData)
 
@@ -311,12 +360,66 @@ func hasWorklogData(db *gorm.DB, userID uint) (bool, error) {
 	if err := db.Model(&Worker{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
 		return false, err
 	}
+	if n > 0 {
+		return true, nil
+	}
+	if err := db.Model(&PhotoAttendanceEntry{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	if err := db.Model(&AttendanceAppeal{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	if err := db.Model(&ShiftRule{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	if err := db.Model(&BusinessRule{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	// 班组与成员此前漏查：只建了班组、还没建工人的老板可以被删掉，留下无主班组
+	// 与仍然有效的邀请码，成员加进来后既没人能管、也建不了自己的班组。
+	if err := db.Model(&Team{}).Where("owner_user_id = ?", userID).Count(&n).Error; err != nil {
+		return false, err
+	}
+	if n > 0 {
+		return true, nil
+	}
+	if err := db.Model(&TeamMember{}).Where("user_id = ?", userID).Count(&n).Error; err != nil {
+		return false, err
+	}
 	return n > 0, nil
 }
 
 func cleanupWorklogUserData(db *gorm.DB, userID uint) error {
 	// 付款流水要在结算单之前删（它按 settlement_id 关联）；新表必须登记进这份清单，否则删账号会留孤儿数据。
-	for _, model := range []interface{}{&SettlementPayment{}, &WorkRecord{}, &Advance{}, &Settlement{}, &Worker{}, &Project{}, &ProjectWorkerPrice{}, &PieceItem{}, &EntryCode{}} {
+	// 班组两类表要单独处理：自己是老板的班组要连成员一起解散，自己只是成员的只退出成员关系。
+	var ownedTeams []Team
+	if err := db.Where("owner_user_id = ?", userID).Find(&ownedTeams).Error; err != nil {
+		return err
+	}
+	for _, team := range ownedTeams {
+		if err := db.Where("team_id = ?", team.ID).Delete(&TeamMember{}).Error; err != nil {
+			return err
+		}
+	}
+	if err := db.Where("owner_user_id = ?", userID).Delete(&Team{}).Error; err != nil {
+		return err
+	}
+	if err := db.Where("user_id = ?", userID).Delete(&TeamMember{}).Error; err != nil {
+		return err
+	}
+	for _, model := range []interface{}{&SettlementPayment{}, &AttendanceAppeal{}, &BusinessRuleAudit{}, &BusinessRule{}, &ShiftRule{}, &PhotoAttendanceEntry{}, &PhotoAttendanceSession{}, &WorkRecord{}, &Advance{}, &Settlement{}, &Worker{}, &Project{}, &ProjectWorkerPrice{}, &PieceItem{}, &EntryCode{}} {
 		if err := db.Where("user_id = ?", userID).Delete(model).Error; err != nil {
 			return err
 		}

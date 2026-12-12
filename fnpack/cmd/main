@@ -3,7 +3,8 @@
 PID_FILE="${TRIM_PKGVAR}/app.pid"
 
 APP_DIR="${TRIM_APPDEST}"
-WEB_DIR="${TRIM_APPDEST}/ui"
+WEB_DIR="${TRIM_APPDEST}/www"
+GATEWAY_WEB_DIR="${TRIM_APPDEST}/ui"
 DATA_DIR="${TRIM_PKGVAR}"
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 
@@ -18,6 +19,33 @@ log_msg() {
     log_file="${DATA_DIR}/logs/${month}/info_${day}.log"
     mkdir -p "${DATA_DIR}/logs/${month}"
     printf '%s [INFO] %s\n' "${timestamp}" "$1" >> "${log_file}"
+}
+
+
+process_alive() {
+    [ -r "${PID_FILE}" ] && check_process "$(head -n 1 "${PID_FILE}" | tr -d "[:space:]")"
+}
+
+probe_ready() {
+    command -v curl >/dev/null 2>&1 || return 1
+    local body
+    body=$(curl --noproxy "*" -fsS --max-time 2 "http://127.0.0.1:${PORT}/api/health" 2>/dev/null) || return 1
+    [[ "${body}" == *'"code":0'* && "${body}" == *'"status":"ok"'* ]]
+}
+
+wait_ready() {
+    local limit="${1:-60}" count=0
+    while [ "${count}" -lt "${limit}" ]; do
+        process_alive || { log_msg "process exited before becoming ready"; return 1; }
+        if probe_ready; then
+            log_msg "worklog is ready after ${count}s"
+            return 0
+        fi
+        sleep 1
+        count=$((count + 1))
+    done
+    log_msg "worklog did not become ready within ${limit}s"
+    return 1
 }
 
 start_process() {
@@ -41,6 +69,7 @@ start_process() {
     ./worklog \
         -data-dir "${DATA_DIR}" \
         -web-dir "${WEB_DIR}" \
+        -gateway-web-dir "${GATEWAY_WEB_DIR}" \
         -port "${PORT}" \
         -fnos-app \
         -gateway-prefix "/app/techfunway-worklog" \
@@ -49,6 +78,7 @@ start_process() {
 
     printf "%s" "$!" > ${PID_FILE}
     log_msg "WorkLog started with pid $!"
+    wait_ready 60 || { echo "工记启动超时，请查看数据目录日志" >&2; return 1; }
     return 0
 }
 
@@ -117,7 +147,7 @@ stop)
     stop_process
     ;;
 status)
-    if status; then
+    if status && probe_ready; then
         exit 0
     else
         exit 3

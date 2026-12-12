@@ -1,12 +1,12 @@
 <template>
   <div class="page-container animate-fade-in">
     <!-- Hero -->
-    <div class="relative overflow-hidden rounded-2xl bg-brand-gradient p-4 sm:p-8 shadow-glow">
+    <div class="relative overflow-hidden rounded-xl sm:rounded-2xl bg-brand-gradient p-3 sm:p-8 shadow-glow">
       <div class="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-white/10 blur-2xl"></div>
       <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
         <div class="min-w-0">
           <p class="text-white/80 text-xs sm:text-sm font-medium">{{ greeting }}，{{ authStore.user?.username || '师傅' }} 👷</p>
-          <h1 class="text-xl sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-1 font-display leading-tight">
+          <h1 class="text-lg sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-1 font-display leading-tight">
             {{ isWorker ? '我的记工月报' : stats.month + ' 记工月报' }}
           </h1>
           <p class="text-white/85 mt-1 sm:mt-2 text-xs sm:text-sm">
@@ -16,7 +16,7 @@
             <template v-else>本月 {{ stats.month_record_count }} 条记工 · 应付 {{ fmtMoney(stats.month_work_cents) }}</template>
           </p>
         </div>
-        <RouterLink to="/admin/records" class="btn-premium !w-auto shrink-0 px-5 py-2.5 text-sm sm:px-6 sm:py-3 sm:text-base">
+        <RouterLink to="/admin/records" class="btn-premium !w-auto shrink-0 px-4 py-2 text-sm sm:px-6 sm:py-3 sm:text-base">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
           去记工
         </RouterLink>
@@ -27,7 +27,7 @@
     <RouterLink
       v-if="!isWorker && store.pendingReview > 0"
       to="/admin/review"
-      class="flex items-center justify-between gap-3 rounded-2xl border border-amber-400/40 bg-amber-400/10 px-4 py-3 hover:bg-amber-400/15 transition-colors"
+      class="flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 hover:bg-amber-400/15 transition-colors"
     >
       <span class="min-w-0 flex items-center gap-2.5">
         <span class="w-8 h-8 rounded-full bg-amber-400/20 text-amber-500 flex items-center justify-center text-sm shrink-0">📋</span>
@@ -37,13 +37,13 @@
     </RouterLink>
 
     <!-- Stat cards -->
-    <div class="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-4">
-      <div v-for="card in statCards" :key="card.label" class="surface rounded-2xl p-3 sm:p-5">
+    <div class="grid grid-cols-2 xl:grid-cols-4 gap-2 sm:gap-4">
+      <div v-for="card in statCards" :key="card.label" class="surface rounded-xl sm:rounded-2xl p-2.5 sm:p-5">
         <div class="flex items-center justify-between gap-1.5">
           <span class="text-xs sm:text-sm text-muted-foreground font-medium whitespace-nowrap min-w-0 truncate">{{ card.label }}</span>
           <span class="w-7 h-7 sm:w-9 sm:h-9 rounded-xl flex items-center justify-center text-sm sm:text-lg shrink-0" :class="card.bg">{{ card.icon }}</span>
         </div>
-        <div class="text-lg sm:text-2xl font-extrabold text-foreground mt-1.5 sm:mt-2 font-display tabular-nums leading-tight">{{ card.value }}</div>
+        <div class="text-base sm:text-2xl font-extrabold text-foreground mt-1 sm:mt-2 font-display tabular-nums leading-tight">{{ card.value }}</div>
         <div v-if="card.sub" class="text-xs text-muted-foreground mt-0.5 sm:mt-1">{{ card.sub }}</div>
       </div>
 
@@ -52,7 +52,7 @@
       <RouterLink
         v-if="!isWorker && dueCents > 0"
         to="/admin/settlements?tab=due"
-        class="surface rounded-2xl col-span-2 xl:col-span-1 p-3 sm:p-5 flex items-center justify-between gap-2 hover:-translate-y-0.5 transition-transform"
+        class="surface rounded-xl sm:rounded-2xl col-span-2 xl:col-span-1 p-2.5 sm:p-5 flex items-center justify-between gap-2 hover:-translate-y-0.5 transition-transform"
       >
         <span class="min-w-0">
           <span class="block whitespace-nowrap text-xs font-medium text-muted-foreground sm:text-sm">待付款（已结未付清）</span>
@@ -63,8 +63,11 @@
       </RouterLink>
     </div>
 
+    <!-- 图表：工人工资 TOP5 与项目工资分布 -->
+    <DashboardCharts :worker-rows="workerRows" :project-rows="projectRows" :is-worker="isWorker" />
+
     <!-- 未结算提醒 -->
-    <div class="surface rounded-2xl p-4 sm:p-6">
+    <div class="surface rounded-xl sm:rounded-2xl p-3 sm:p-6">
       <div class="flex items-center justify-between mb-3 sm:mb-4">
         <h3 class="text-sm sm:text-base font-bold text-foreground flex items-center gap-2">
           <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
@@ -78,7 +81,7 @@
         <p>目前没有待结算的记工，干完活记得来结算 👌</p>
       </div>
       <div v-else class="divide-y divide-border">
-        <div v-for="row in unsettled" :key="row.worker_id" class="flex items-center justify-between py-2.5 sm:py-3 gap-3">
+        <div v-for="row in unsettled" :key="row.worker_id" class="flex items-center justify-between py-1.5 sm:py-3 gap-2 sm:gap-3">
           <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <div class="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-brand-gradient text-white text-sm font-bold flex items-center justify-center shrink-0">
               {{ row.worker_name.charAt(0) }}
@@ -100,7 +103,7 @@
 
     <!-- Quick actions -->
     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
-      <RouterLink v-for="a in quickActions" :key="a.to" :to="a.to" class="surface rounded-2xl px-3 py-2.5 sm:p-4 flex items-center gap-2.5 sm:gap-3 hover:-translate-y-0.5 transition-transform">
+      <RouterLink v-for="a in quickActions" :key="a.to" :to="a.to" class="surface rounded-xl sm:rounded-2xl px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3 hover:-translate-y-0.5 transition-transform">
         <span class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-muted flex items-center justify-center text-lg sm:text-xl shrink-0">{{ a.icon }}</span>
         <span class="text-sm font-semibold text-foreground">{{ a.label }}</span>
       </RouterLink>
@@ -113,8 +116,9 @@ import { computed, ref, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { useWorklogStore } from '../stores/worklog'
-import { statsDashboard, unsettledList, getAttendance, type DashboardStats, type workerUnsettledRow } from '../api/worklog'
+import { statsDashboard, statsMonthly, statsByProject, unsettledList, getAttendance, type DashboardStats, type MonthlyStatRow, type ProjectStatRow, type workerUnsettledRow } from '../api/worklog'
 import { fmtMoney } from '../utils/format'
+import DashboardCharts from '../components/DashboardCharts.vue'
 
 const authStore = useAuthStore()
 const store = useWorklogStore()
@@ -135,6 +139,8 @@ const stats = ref<DashboardStats>({
 })
 const unsettled = ref<workerUnsettledRow[]>([])
 const workerAtt = ref<{ days: number; hours: number; rest_count: number } | null>(null)
+const workerRows = ref<MonthlyStatRow[]>([])
+const projectRows = ref<ProjectStatRow[]>([])
 
 const statCards = computed(() => [
   { label: isWorker.value ? '本月工钱' : '本月应付工资', value: fmtMoney(stats.value.month_work_cents), icon: '💰', bg: 'bg-amber-400/15 text-amber-500', sub: `${stats.value.month_record_count} 条记工` },
@@ -167,12 +173,25 @@ onMounted(async () => {
   try {
     const d = await statsDashboard()
     if (d.data?.code === 0) stats.value = d.data.data
+    const now = new Date()
+    const year = now.getFullYear()
+    const month = now.getMonth() + 1
     if (store.isWorker) {
-      const att = await getAttendance({ year: new Date().getFullYear(), month: new Date().getMonth() + 1 })
+      const att = await getAttendance({ year, month })
       if (att.data?.code === 0) workerAtt.value = att.data.data
     } else {
       const u = await unsettledList()
       if (u.data?.code === 0) unsettled.value = u.data.data.slice(0, 6)
+    }
+    const [monthly, projects] = await Promise.allSettled([
+      statsMonthly({ year, month }),
+      statsByProject({ year, month }),
+    ])
+    if (monthly.status === 'fulfilled' && monthly.value.data?.code === 0) {
+      workerRows.value = monthly.value.data.data?.rows || []
+    }
+    if (projects.status === 'fulfilled' && projects.value.data?.code === 0) {
+      projectRows.value = projects.value.data.data?.rows || []
     }
   } catch {}
 })

@@ -41,13 +41,15 @@
               <template v-if="cell">
                 <div v-if="cell.rest" class="font-bold text-[#0d9488]">休</div>
                 <template v-else>
-                  <div v-if="num(cell.days) > 0">{{ fmtQty(cell.days) }}工</div>
+                  <div v-if="num(cell.total_days) > 0" class="snap-split">{{ splitDaysLabel(cell) }}</div>
+                  <div v-else-if="num(cell.days) > 0 && !cell.photo_only">{{ fmtQty(cell.days) }}工</div>
                   <div v-if="num(cell.hours) > 0">{{ fmtQty(cell.hours) }}小时</div>
                   <div v-if="num(cell.pieces) > 0">{{ fmtQty(cell.pieces) }}件</div>
                 </template>
+                <div v-if="cell.photo_checkin" class="font-bold text-[#ea580c]">打卡</div>
               </template>
             </td>
-            <td class="snap-num">{{ fmtQty(row.worker.totals.days) }}</td>
+            <td class="snap-num">{{ fmtQty(row.worker.totals.work_days) }}</td>
             <td class="snap-num">{{ fmtQty(row.worker.totals.hours) }}</td>
             <td class="snap-num">{{ fmtQty(row.worker.totals.pieces) }}</td>
             <td class="snap-num">{{ row.worker.totals.rest_count }}</td>
@@ -65,7 +67,7 @@
           <tr>
             <td class="snap-name">合计（{{ data.workers.length }} 人）</td>
             <td v-for="d in data.dates" :key="'total-' + d"></td>
-            <td class="snap-num">{{ fmtQty(data.total.days) }}</td>
+            <td class="snap-num">{{ fmtQty(data.total.work_days) }}</td>
             <td class="snap-num">{{ fmtQty(data.total.hours) }}</td>
             <td class="snap-num">{{ fmtQty(data.total.pieces) }}</td>
             <td class="snap-num">{{ data.total.rest_count }}</td>
@@ -98,6 +100,10 @@ function weekdayOf(date: string): string {
 function num(value: number | string | undefined | null): number {
   const n = typeof value === 'string' ? parseFloat(value) : value
   return n && isFinite(n) ? n : 0
+}
+
+function splitDaysLabel(cell: Pick<AttendanceGridCell, "normal_days" | "overtime_days" | "total_days">): string {
+  return `正常 ${cell.normal_days} 天 + 加班 ${cell.overtime_days} 天 = 合计 ${cell.total_days} 天`
 }
 
 const cellMap = computed(() => {
@@ -163,6 +169,12 @@ const exportedAt = (() => {
   font-size: 11px;
   line-height: 1.25;
   white-space: nowrap;
+}
+.snap-table .snap-split {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 9px;
+  line-height: 1.15;
 }
 .snap-table thead th:not(.snap-name) {
   font-size: 12px;

@@ -360,10 +360,10 @@ func TestCSVExportColumns(t *testing.T) {
 	// 记工明细
 	w, _ := doReq(r, http.MethodGet, "/api/worklog/export/records.csv", 1, nil)
 	recLines := subCSVLines(w.Body.String())
-	if got, want := recLines[0], "日期,工人,类型,数量,单价(元),金额(元),工地,计件项目,状态,备注,工钱(元),补贴(元),扣款(元)"; got != want {
+	if got, want := recLines[0], "日期,工人,类型,数量,单价(元),金额(元),工地,计件项目,状态,备注,工钱(元),补贴(元),扣款(元),正常工时,加班工时,正常天,加班天,合计天"; got != want {
 		t.Fatalf("记工 CSV 表头错位：\n got %q\nwant %q", got, want)
 	}
-	if len(recLines) < 2 || !strings.HasSuffix(recLines[1], ",300.00,50.00,20.00") {
+	if len(recLines) < 2 || !strings.Contains(recLines[1], ",300.00,50.00,20.00") {
 		t.Fatalf("记工 CSV 数据行缺少 工钱/补贴/扣款 三列：%q", strings.Join(recLines, " | "))
 	}
 	// 恶意工地名仍然要过注入防护（新列同权）。
@@ -373,13 +373,13 @@ func TestCSVExportColumns(t *testing.T) {
 
 	// 工资月报
 	w, _ = doReq(r, http.MethodGet, "/api/worklog/export/monthly.csv?year=2026&month=10", 1, nil)
-	if got, want := subCSVLines(w.Body.String())[0], "工人,日期,类型,数量,单价(元),金额(元),工地,计件项目,备注,工钱(元),补贴(元),扣款(元)"; got != want {
+	if got, want := subCSVLines(w.Body.String())[0], "工人,日期,类型,数量,单价(元),金额(元),工地,计件项目,备注,工钱(元),补贴(元),扣款(元),正常工时,加班工时,正常天,加班天,合计天"; got != want {
 		t.Fatalf("月度 CSV 表头错位：\n got %q\nwant %q", got, want)
 	}
 
 	// 考勤表
 	w, _ = doReq(r, http.MethodGet, "/api/worklog/export/attendance.csv?year=2026&month=10", 1, nil)
-	if got, want := subCSVLines(w.Body.String())[0], "工人,日期,点工(天),点时(小时),计件(数量),休息,金额(元),备注,补贴(元),扣款(元)"; got != want {
+	if got, want := subCSVLines(w.Body.String())[0], "工人,日期,点工(天),点时(小时),计件(数量),休息,金额(元),备注,补贴(元),扣款(元),拍照考勤"; got != want {
 		t.Fatalf("考勤 CSV 表头错位：\n got %q\nwant %q", got, want)
 	}
 	if !strings.Contains(w.Body.String(), "张三,2026-10-01,1,0,0,,330.00,,50.00,20.00") {
@@ -463,6 +463,9 @@ func TestJSONExportIncludesPayments(t *testing.T) {
 	// 员工视角：只有自己那两笔
 	subBindEmployee(t, db, 1, zhang, 7)
 	w, _ = doReq(r, http.MethodGet, "/api/worklog/export/json", 7, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("员工 export json http=%d body=%s", w.Code, w.Body.String())
+	}
 	payload = map[string]interface{}{}
 	if err := json.Unmarshal(w.Body.Bytes(), &payload); err != nil {
 		t.Fatalf("解析员工备份 JSON: %v", err)

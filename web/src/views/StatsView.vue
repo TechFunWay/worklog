@@ -4,13 +4,13 @@
 
     <!-- Tab -->
     <div class="surface rounded-2xl p-1.5 grid grid-cols-3 gap-1.5">
-      <button class="py-2.5 rounded-xl text-sm font-semibold transition-all"
+      <button class="py-1.5 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'monthly' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'monthly'">月度统计</button>
-      <button class="py-2.5 rounded-xl text-sm font-semibold transition-all"
+      <button class="py-1.5 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'project' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'project'">按工地</button>
-      <button class="py-2.5 rounded-xl text-sm font-semibold transition-all"
+      <button class="py-1.5 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'range' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'range'">按时间段查询</button>
     </div>
@@ -44,7 +44,7 @@
             <tbody class="divide-y divide-border">
               <tr v-for="r in monthly" :key="r.worker_id" class="hover:bg-muted/50">
                 <td class="px-4 py-3 font-semibold text-foreground">{{ r.worker_name }}</td>
-                <td class="px-4 py-3 text-right tabular-nums">{{ r.days }}</td>
+                <td class="px-4 py-3 text-right tabular-nums">{{ r.attend_days }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ r.hours }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ r.pieces }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ fmtMoney(r.work_amount_cents) }}</td>
@@ -55,7 +55,7 @@
             <tfoot v-if="monthly.length > 1">
               <tr class="bg-muted/50 font-bold">
                 <td class="px-4 py-3">合计</td>
-                <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.days }}</td>
+                <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.attend_days }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.hours }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.pieces }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ fmtMoney(totalRow.work) }}</td>
@@ -73,7 +73,7 @@
               <span class="font-bold tabular-nums" :class="r.payable_cents < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'">{{ fmtMoney(r.payable_cents) }}</span>
             </div>
             <div class="text-xs text-muted-foreground mt-1">
-              出勤 {{ r.days }} 天 · 工时 {{ r.hours }} 时 · 计件 {{ r.pieces }} · 应发 {{ fmtMoney(r.work_amount_cents) }}
+              出勤 {{ r.attend_days }} 天 · 工时 {{ r.hours }} 时 · 计件 {{ r.pieces }} · 应发 {{ fmtMoney(r.work_amount_cents) }}
               <template v-if="r.advance_cents > 0"> · 借支 {{ fmtMoney(r.advance_cents) }}</template>
             </div>
           </div>
@@ -170,8 +170,8 @@
       <div class="surface rounded-2xl overflow-hidden">
         <div v-if="rangeRecords.length === 0" class="empty-state"><p>该时间段暂无记录</p></div>
         <div v-else class="divide-y divide-border">
-          <div v-for="r in rangeRecords" :key="r.id" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3">
-            <span class="w-10 h-10 rounded-xl bg-muted flex items-center justify-center text-base shrink-0">
+          <div v-for="r in rangeRecords" :key="r.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
+            <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-muted flex items-center justify-center text-base shrink-0">
               {{ r.type === 'day' ? '📅' : r.type === 'hour' ? '⏱️' : '📦' }}
             </span>
             <div class="min-w-0 flex-1">
@@ -252,6 +252,8 @@ const rEnd = ref(todayStr())
 
 const monthly = ref<MonthlyStatRow[]>([])
 const rangeRecords = ref<WorkRecord[]>([])
+// 时间段页签是否已查过：首次切入自动查一次，避免进来就是空表
+const rangeLoaded = ref(false)
 const rangeSummary = ref<{ work_amount_cents: number; advance_cents: number; record_count: number } | null>(null)
 const workers = ref<Worker[]>([])
 const projects = ref<Project[]>([])
@@ -277,16 +279,16 @@ async function loadProject() {
 }
 
 const totalRow = computed(() => {
-  const t = { days: 0, hours: 0, pieces: 0, work: 0, advance: 0, net: 0 }
+  const t = { attend_days: 0, hours: 0, pieces: 0, work: 0, advance: 0, net: 0 }
   for (const r of monthly.value) {
-    t.days += r.days
+    t.attend_days += r.attend_days
     t.hours += r.hours
     t.pieces += r.pieces
     t.work += r.work_amount_cents
     t.advance += r.advance_cents
     t.net += r.payable_cents
   }
-  t.days = +t.days.toFixed(2)
+  t.attend_days = Math.round(t.attend_days)
   t.hours = +t.hours.toFixed(2)
   t.pieces = +t.pieces.toFixed(2)
   return t
@@ -305,12 +307,16 @@ async function loadRange() {
     if (res.data?.code === 0) {
       rangeRecords.value = res.data.data.records
       rangeSummary.value = res.data.data
+      rangeLoaded.value = true
     }
   } catch {}
 }
 
 watch(tab, (t) => {
   if (t === 'project' && projectRows.value.length === 0) loadProject()
+  // 时间段 Tab 首次切入也要自动查询，否则一进去就是「暂无记录」，
+  // 用户会以为这段时间没账（v0.7.17 修复）。
+  if (t === 'range' && !rangeLoaded.value) loadRange()
 })
 
 onMounted(async () => {

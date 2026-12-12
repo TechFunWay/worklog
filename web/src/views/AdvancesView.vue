@@ -2,7 +2,7 @@
   <div class="page-container animate-fade-in">
     <PageHeader title="借支" description="工人预支工资，结算时自动抵扣">
       <template #actions>
-        <button class="btn-brand" @click="openForm">+ 记借支</button>
+        <button v-if="isBoss" class="btn-brand" @click="openForm">+ 记借支</button>
       </template>
     </PageHeader>
 
@@ -25,8 +25,8 @@
     <div class="surface rounded-2xl overflow-hidden">
       <div v-if="items.length === 0" class="empty-state"><p>暂无借支记录</p></div>
       <div v-else class="divide-y divide-border">
-        <div v-for="a in items" :key="a.id" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3">
-          <span class="w-10 h-10 rounded-xl bg-red-400/15 text-red-500 flex items-center justify-center text-lg shrink-0">💸</span>
+        <div v-for="a in items" :key="a.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
+          <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-red-400/15 text-red-500 flex items-center justify-center text-lg shrink-0">💸</span>
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="font-semibold text-foreground">{{ a.worker_name }}</span>
@@ -43,7 +43,7 @@
           </div>
           <div class="text-right shrink-0 flex items-center gap-2">
             <span class="font-bold text-red-500 tabular-nums">-{{ fmtMoney(a.amount_cents) }}</span>
-            <button v-if="!a.settlement_id" class="btn-ghost !px-2.5 !py-1.5 text-xs !text-red-500" @click="remove(a)">删除</button>
+            <button v-if="isBoss && !a.settlement_id" class="btn-ghost !px-2.5 !py-1.5 text-xs !text-red-500" @click="remove(a)">删除</button>
           </div>
         </div>
       </div>
@@ -105,7 +105,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { useWorklogStore } from '../stores/worklog'
+import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import Modal from '../components/Modal.vue'
@@ -117,6 +118,9 @@ import {
 } from '../api/worklog'
 import { fmtMoney, METHOD_LABELS, yuanToCents, todayStr } from '../utils/format'
 import type { ProjectFilter } from '../utils/project-filter'
+
+const store = useWorklogStore()
+const isBoss = computed(() => store.isBoss)
 
 const items = ref<Advance[]>([])
 const workers = ref<Worker[]>([])
@@ -158,7 +162,10 @@ const amountInput = ref('')
 // 直接绑 SelectMenu 会和它的 string|number 值类型打架，所以单独放一个 ref。
 const projectPick = ref<string | number>('')
 
-const filteredTotal = computed(() => items.value.reduce((s, a) => s + a.amount_cents, 0))
+// 筛选合计取后端按筛选条件聚合的总额（翻页也是全量口径）；
+// 老接口没这个字段时退回当前页求和，保证不空白。
+const amountTotalCents = ref(-1)
+const filteredTotal = computed(() => (amountTotalCents.value >= 0 ? amountTotalCents.value : items.value.reduce((s, a) => s + a.amount_cents, 0)))
 
 // 筛选条件变了要回到第一页，否则停在第 3 页换筛选会看到空列表
 function reload() {
@@ -178,6 +185,9 @@ async function load() {
     if (res.data?.code === 0) {
       items.value = res.data.data.items
       total.value = res.data.data.total
+      // 后端按筛选条件聚合的总额；缺字段（旧服务）时保持 -1 走当前页兜底
+      const at = res.data.data.amount_total_cents
+      amountTotalCents.value = typeof at === 'number' ? at : -1
     }
   } catch {}
 }

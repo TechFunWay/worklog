@@ -5,7 +5,7 @@
         <!-- 遮罩层铺满整个视口，根节点的 @click.self 永远不会触发，
              所以关闭必须由遮罩自己处理，否则「点暗处关闭」形同虚设。 -->
         <div class="absolute inset-0 bg-black bg-opacity-50" @click="handleCancel"></div>
-        <div class="relative bg-surface text-foreground shadow-xl w-full sm:max-w-sm sm:mx-4 rounded-t-2xl sm:rounded-2xl px-5 pt-4 pb-[calc(20px_+_var(--app-bottom-inset))] sm:p-6">
+        <div class="dialog-panel relative w-full sm:max-w-sm sm:mx-4 rounded-t-2xl sm:rounded-2xl px-5 pt-4 pb-[calc(20px_+_var(--app-bottom-inset))] sm:p-6">
           <div class="sm:hidden mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/30" aria-hidden="true"></div>
           <!-- 标题栏：与 Modal.vue 保持一致，右上角固定 X 关闭按钮（触控区 44px） -->
           <div class="flex items-start justify-between gap-3 mb-1.5 sm:mb-2">
@@ -28,6 +28,7 @@
               取消
             </button>
             <button
+              ref="confirmBtn"
               @click="handleConfirm"
               :class="[
                 'flex-1 px-4 py-2.5 rounded-lg text-white text-sm font-medium transition-colors',
@@ -44,7 +45,7 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { isTopOverlay, popOverlay, pushOverlay } from '../utils/overlay-stack'
 
 const props = withDefaults(defineProps<{
@@ -79,11 +80,24 @@ function handleCancel() {
 // ESC 关闭：与 Modal.vue 的交互口径保持一致。
 // 浮层可以叠加，ESC 只关最上面那一层，否则一次按键会连带关掉下面的弹窗。
 const overlayToken = ref<number | null>(null)
+const confirmBtn = ref<HTMLButtonElement | null>(null)
 
+// 回车确认：确认框没有输入框，打开后焦点停在触发它的那个按钮上，
+// 直接按回车只会再点一次原按钮（表现为「弹窗弹出来又没反应」）。
+// 所以打开时把焦点移到确认按钮上，回车即确认、Esc 仍可取消。
 function onKeydown(e: KeyboardEvent) {
-  if (e.key === 'Escape' && props.modelValue && overlayToken.value !== null && isTopOverlay(overlayToken.value)) {
+  if (!props.modelValue || overlayToken.value === null || !isTopOverlay(overlayToken.value)) return
+  if (e.key === 'Escape') {
     handleCancel()
+    return
   }
+  if (e.key !== 'Enter' || e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.isComposing || e.keyCode === 229) return
+  // 焦点已经在某个按钮上时交给浏览器原生行为，避免一次回车点两下
+  const tag = (e.target as HTMLElement | null)?.tagName
+  if (tag === 'BUTTON' || tag === 'A') return
+  e.preventDefault()
+  handleConfirm()
 }
 
 watch(
@@ -94,6 +108,9 @@ watch(
       if (overlayToken.value === null) {
         overlayToken.value = pushOverlay()
       }
+      // 焦点落到确认按钮：键盘用户开完确认框直接回车就能确认（Esc 仍取消）。
+      // nextTick 等 Teleport 真正插入 DOM，否则 ref 还是空的。
+      nextTick(() => confirmBtn.value?.focus())
     } else if (overlayToken.value !== null) {
       popOverlay(overlayToken.value)
       overlayToken.value = null

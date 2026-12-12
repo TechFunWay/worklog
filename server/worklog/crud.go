@@ -3,12 +3,14 @@ package worklog
 import (
 	"fmt"
 	"math/big"
+	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"smallgo/server/audit"
 	"smallgo/server/response"
 	"smallgo/server/utils"
 )
@@ -89,7 +91,7 @@ func createWorker(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
 		ac := loadAccess(db, uid)
-		if !requireManage(ac) {
+		if !canEditArchive(ac) {
 			forbidden(c)
 			return
 		}
@@ -163,7 +165,7 @@ func updateWorker(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
 		ac := loadAccess(db, uid)
-		if !requireManage(ac) {
+		if !canEditArchive(ac) {
 			forbidden(c)
 			return
 		}
@@ -172,7 +174,13 @@ func updateWorker(db *gorm.DB) gin.HandlerFunc {
 			notFound(c, "工人不存在")
 			return
 		}
-		var in Worker
+		// PII 字段用指针区分「未提供」与「显式清空」：老板只改薪资/备注时
+		// 不传 id_card/bank_card，原值必须保留；传空串才表示清空。
+		var in struct {
+			Worker
+			IDCard   *string `json:"id_card"`
+			BankCard *string `json:"bank_card"`
+		}
 		if err := c.ShouldBindJSON(&in); err != nil {
 			response.ErrorBadRequest(c, "参数错误")
 			return
@@ -206,27 +214,33 @@ func updateWorker(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 		item.BankName = strings.TrimSpace(in.BankName)
-		// 身份证/银行卡只允许老板改：组长编辑工人档案时不传这两个字段，避免误清空。
+		// 身份证/银行卡只允许老板改。指针为 nil 表示未提供，保留原值；
+		// 非 nil（包括空串）才按显式替换/清空处理。
 		if ac.isBoss() {
-			if err := validateIDCard(in.IDCard); err != nil {
-				response.ErrorBadRequest(c, err.Error())
-				return
+			if in.IDCard != nil {
+				if err := validateIDCard(*in.IDCard); err != nil {
+					response.ErrorBadRequest(c, err.Error())
+					return
+				}
+				encID, err := piiEncrypt(db, *in.IDCard)
+				if err != nil {
+					response.ErrorInternal(c, "敏感信息加密失败")
+					return
+				}
+				item.IDCardEnc = encID
 			}
-			if err := validateBankCard(in.BankCard); err != nil {
-				response.ErrorBadRequest(c, err.Error())
-				return
+			if in.BankCard != nil {
+				if err := validateBankCard(*in.BankCard); err != nil {
+					response.ErrorBadRequest(c, err.Error())
+					return
+				}
+				encBank, err := piiEncrypt(db, normalizeBankCard(*in.BankCard))
+				if err != nil {
+					response.ErrorInternal(c, "敏感信息加密失败")
+					return
+				}
+				item.BankCardEnc = encBank
 			}
-			encID, err := piiEncrypt(db, in.IDCard)
-			if err != nil {
-				response.ErrorInternal(c, "敏感信息加密失败")
-				return
-			}
-			encBank, err := piiEncrypt(db, normalizeBankCard(in.BankCard))
-			if err != nil {
-				response.ErrorInternal(c, "敏感信息加密失败")
-				return
-			}
-			item.IDCardEnc, item.BankCardEnc = encID, encBank
 		}
 		if in.Status == "active" || in.Status == "archived" {
 			item.Status = in.Status
@@ -255,8 +269,20 @@ func workerPII(db *gorm.DB) gin.HandlerFunc {
 			notFound(c, "工人不存在")
 			return
 		}
-		idCard, _ := piiDecrypt(db, w.IDCardEnc)
-		bankCard, _ := piiDecrypt(db, w.BankCardEnc)
+		idCard, err := piiDecrypt(db, w.IDCardEnc)
+		if err != nil {
+			response.ErrorInternal(c, "敏感信息读取失败")
+			return
+		}
+		bankCard, err := piiDecrypt(db, w.BankCardEnc)
+		if err != nil {
+			response.ErrorInternal(c, "敏感信息读取失败")
+			return
+		}
+		// 显式审计读取行为：操作者与 IP 由 audit.Log 从上下文采集，明细只记录
+		// 目标与字段范围，绝不写入身份证号/银行卡号明文。
+		audit.Log(db, c, "worker_pii_read", "worker", w.ID,
+			fmt.Sprintf("owner_user_id=%d fields=id_card,bank_card", ac.scopeUser()))
 		response.Success(c, gin.H{
 			"worker_no": w.WorkerNo,
 			"id_card":   idCard,
@@ -324,7 +350,7 @@ func listProjects(db *gorm.DB) gin.HandlerFunc {
 
 func createProject(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !requireManage(loadAccess(db, currentUID(c))) {
+		if !canEditArchive(loadAccess(db, currentUID(c))) {
 			forbidden(c)
 			return
 		}
@@ -362,7 +388,7 @@ func createProject(db *gorm.DB) gin.HandlerFunc {
 func updateProject(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
-		if !requireManage(loadAccess(db, uid)) {
+		if !canEditArchive(loadAccess(db, uid)) {
 			forbidden(c)
 			return
 		}
@@ -424,7 +450,7 @@ func validateProjectRef(db *gorm.DB, owner uint, id *uint) error {
 func deleteProject(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
-		if !requireManage(loadAccess(db, uid)) {
+		if !canEditArchive(loadAccess(db, uid)) {
 			forbidden(c)
 			return
 		}
@@ -485,7 +511,7 @@ func listPieceItems(db *gorm.DB) gin.HandlerFunc {
 
 func createPieceItem(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !requireManage(loadAccess(db, currentUID(c))) {
+		if !canEditArchive(loadAccess(db, currentUID(c))) {
 			forbidden(c)
 			return
 		}
@@ -523,7 +549,7 @@ func createPieceItem(db *gorm.DB) gin.HandlerFunc {
 func updatePieceItem(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
-		if !requireManage(loadAccess(db, uid)) {
+		if !canEditArchive(loadAccess(db, uid)) {
 			forbidden(c)
 			return
 		}
@@ -567,7 +593,7 @@ func updatePieceItem(db *gorm.DB) gin.HandlerFunc {
 func deletePieceItem(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
-		if !requireManage(loadAccess(db, uid)) {
+		if !canEditArchive(loadAccess(db, uid)) {
 			forbidden(c)
 			return
 		}
@@ -605,6 +631,8 @@ type recordInput struct {
 	Date           string `json:"date"`
 	Type           string `json:"type"`
 	Quantity       string `json:"quantity"`
+	NormalHours    string `json:"normal_hours"`
+	OvertimeHours  string `json:"overtime_hours"`
 	UnitPriceCents *int64 `json:"unit_price_cents"`
 	Note           string `json:"note"`
 	// 补贴/扣款用指针区分「没传」与「传了 0」：没传=服务端按档案默认带出，
@@ -612,14 +640,18 @@ type recordInput struct {
 	SubsidyCents *int64 `json:"subsidy_cents"`
 	DeductCents  *int64 `json:"deduct_cents"`
 	SubsidyNote  string `json:"subsidy_note"`
+	// 小时折天专用：班次规则 ID（必填）；工时与折合天数由服务端算，不接受前端传入。
+	ShiftRuleID       *uint   `json:"shift_rule_id"`
+	RuleID            *uint   `json:"rule_id"`
+	ExpectedUpdatedAt *string `json:"expected_updated_at"`
 }
 
 // validateRecordInput 校验并填充记录字段（不含 UserID/ID）。
-func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord) error {
+func validateRecordInput(db *gorm.DB, uid uint, teamID *uint, in *recordInput, rec *WorkRecord, old ...*WorkRecord) error {
 	if !validDate(in.Date) {
 		return fmt.Errorf("日期格式应为 YYYY-MM-DD")
 	}
-	if in.Type != TypeDay && in.Type != TypeHour && in.Type != TypePiece && in.Type != TypeRest {
+	if in.Type != TypeDay && in.Type != TypeHour && in.Type != TypePiece && in.Type != TypeRest && in.Type != TypeHour2Day && in.Type != TypeHour2DaySplit {
 		return fmt.Errorf("记工类型不正确")
 	}
 	var worker Worker
@@ -636,6 +668,24 @@ func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord
 	rec.Note = in.Note
 	rec.ProjectID = nil
 	rec.PieceItemID = nil
+	// 切换记工类型时清理旧快照，避免把 hour2day 的折算字段带到工时统计。
+	rec.ShiftRuleID = nil
+	rec.ShiftRuleName = ""
+	rec.HoursPerDay = ""
+	rec.ConvertedDays = ""
+	rec.OvertimeHours = ""
+	rec.OvertimeDays = ""
+	rec.OvertimeMultiplier = ""
+	rec.NormalHours = ""
+	rec.NormalHoursPerDay = ""
+	rec.OvertimeHoursPerDay = ""
+	rec.NormalDays = 0
+	rec.OvertimeDayCount = 0
+	rec.TotalDays = 0
+	rec.RoundingMode = ""
+	rec.RuleID = nil
+	rec.RuleVersion = 0
+	rec.RuleSnapshot = ""
 
 	// 工地提前校验：休息记录也要带工地（按工地看考勤依赖它），
 	// 同时工地也是「工地单价」的来源，价格解析要用到。
@@ -650,6 +700,8 @@ func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord
 	}
 
 	// 休息：不计钱，补贴与扣款也一并清零（休息日不该出现任何金额项）。
+	// 注意：同一天允许「半天记工 + 半天休息」并存（考勤导出按行展示），
+	// 但统计口径必须保证一天只算一类，见考勤网格的休息计数。
 	if in.Type == TypeRest {
 		rec.Quantity = "0"
 		rec.UnitPriceCents = 0
@@ -659,6 +711,17 @@ func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord
 		rec.DeductCents = 0
 		rec.AmountCents = 0
 		return nil
+	}
+
+	if len(old) > 0 && canPreserveRuleSnapshot(old[0], in) {
+		return validatePreservedRuleInput(db, uid, in, rec, old[0], worker, project)
+	}
+
+	if in.Type == TypeHour2DaySplit {
+		if strings.TrimSpace(in.Quantity) != "" {
+			return fmt.Errorf("该记录为工时统计类型，当前客户端版本过低，请刷新页面或升级到最新版本后编辑")
+		}
+		return validateHour2DaySplitInput(db, uid, teamID, in, rec, worker, project)
 	}
 
 	q, err := parseQuantity(in.Quantity)
@@ -674,6 +737,30 @@ func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord
 		default:
 			return fmt.Errorf("计件数量需为整数")
 		}
+	}
+
+	// 小时折天：先解析班次规则，工时与折合天数都走它。
+	// 数量在这里是「原始工时」，不受 0.5/0.25 步进约束（工时可以是 6.5 这种）。
+	var shiftRule *ShiftRule
+	if in.Type == TypeHour2Day {
+		if in.ShiftRuleID == nil || *in.ShiftRuleID == 0 {
+			return fmt.Errorf("小时折天需选择班次")
+		}
+		var sr ShiftRule
+		if err := db.Where("user_id = ? AND id = ?", uid, *in.ShiftRuleID).First(&sr).Error; err != nil {
+			return fmt.Errorf("班次规则不存在")
+		}
+		if !sr.Enabled {
+			return fmt.Errorf("该班次已停用，请换一个")
+		}
+		br, err := businessRuleForShiftRule(db, uid, teamID, rec.ProjectID, &worker.ID, in.Date, &sr)
+		if err != nil {
+			return err
+		}
+		if br != nil {
+			rec.RuleID, rec.RuleVersion, rec.RuleSnapshot = ruleSnapshotFields(br)
+		}
+		shiftRule = &sr
 	}
 
 	// 计件项目先解析：既做存在性校验，也是计件单价的默认来源。
@@ -703,6 +790,9 @@ func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord
 			price = rates.Daily
 		case TypeHour:
 			price = rates.Hourly
+		case TypeHour2Day:
+			// 小时折天按**日单价**计价（粉丝要的就是没有小数的日薪口径）。
+			price = rates.Daily
 		}
 	}
 	if price <= 0 {
@@ -732,6 +822,55 @@ func validateRecordInput(db *gorm.DB, uid uint, in *recordInput, rec *WorkRecord
 
 	// 金额一律走唯一入口：AmountCents = 工钱 + 补贴 − 扣款，
 	// 下游所有 SUM(amount_cents) 因此自动含补贴，不需要逐处改写。
+	var wage int64
+	if in.Type == TypeHour2Day && shiftRule != nil {
+		// 小时折天：工钱 = (工时 ÷ 折算基数) × 日单价（+ 加班部分），
+		// 全程有理数精确计算，只有最后一步四舍五入到分。
+		hpd, err := hoursPerDayRat(shiftRule.HoursPerDay)
+		if err != nil {
+			return fmt.Errorf("班次折算基数不正确：%s", err.Error())
+		}
+		var otAfter, otMul *big.Rat
+		if strings.TrimSpace(shiftRule.OvertimeAfterHours) != "" {
+			if r, ok := parsePositiveRat(shiftRule.OvertimeAfterHours); ok {
+				otAfter = r
+			}
+		}
+		if strings.TrimSpace(shiftRule.OvertimeMultiplier) != "" {
+			if r, ok := parsePositiveRat(shiftRule.OvertimeMultiplier); ok {
+				otMul = r
+			}
+		}
+		var baseDays, otDays *big.Rat
+		wage, baseDays, otDays, err = computeHour2DayWage(q, hpd, price, otAfter, otMul)
+		if err != nil {
+			return err
+		}
+		total, err := checkedAmountTotal(wage, subsidy, deduct)
+		if err != nil {
+			return err
+		}
+		if total < 0 {
+			return fmt.Errorf("扣款大于工钱，请改用借支或结算调整项记录")
+		}
+		rec.Quantity = normalizeQuantity(q)
+		rec.UnitPriceCents = price
+		rec.WageCents = wage
+		rec.SubsidyCents = subsidy
+		rec.SubsidyNote = limitRunes(strings.TrimSpace(subsidyNote), 40)
+		rec.DeductCents = deduct
+		rec.AmountCents = total
+		sid := shiftRule.ID
+		rec.ShiftRuleID = &sid
+		rec.ShiftRuleName = shiftRule.Name
+		rec.HoursPerDay = shiftRule.HoursPerDay
+		rec.ConvertedDays = formatDays(baseDays)
+		if otDays != nil && otDays.Sign() > 0 {
+			rec.OvertimeDays = formatDays(otDays)
+		}
+		rec.OvertimeMultiplier = shiftRule.OvertimeMultiplier
+		return nil
+	}
 	wage, total, err := recordAmountCents(q, price, subsidy, deduct)
 	if err != nil {
 		return err
@@ -832,6 +971,12 @@ func recordsByDate(db *gorm.DB) gin.HandlerFunc {
 				case TypeDay:
 					days += parseFloat(r.Quantity)
 				case TypeHour:
+					hours += parseFloat(r.Quantity)
+				case TypeHour2Day:
+					days += parseFloat(r.ConvertedDays)
+					hours += parseFloat(r.Quantity)
+				case TypeHour2DaySplit:
+					days += float64(r.TotalDays)
 					hours += parseFloat(r.Quantity)
 				case TypePiece:
 					pieces += parseFloat(r.Quantity)
@@ -971,20 +1116,32 @@ func createRecord(db *gorm.DB) gin.HandlerFunc {
 		}
 		if sw, ok := ac.workerScope(); ok {
 			in.WorkerID = sw // 员工只能给自己记工
-			// 员工不能自带单价：否则关闭审核的班组里员工可自行抬价，
-			// 或被审核时漏看。点工/点时按工人档案与工地价、计件按项目单价计算。
+		}
+		// 非老板记工一律不许自带钱数：员工带价等于绕过审核自行抬价；
+		// 组长按权限表「档案查看为主」，不能改工资，记工时手填一个更高的价就是同一条通道。
+		// 单价一律由工人档案与工地价、计件按项目单价带出；补贴扣款只能由老板审核后调整。
+		if !ac.isBoss() {
 			in.UnitPriceCents = nil
-			// 补贴与扣款是同一条抬价通道，服务端一并清零：员工提交的钱数全部由
-			// 档案与工地价算出，要加补贴只能由老板/组长记或审核后调整。
 			in.SubsidyCents = nil
 			in.DeductCents = nil
 			in.SubsidyNote = ""
 		}
 		dsUID := ac.scopeUser()
 		var rec WorkRecord
-		if err := validateRecordInput(db, dsUID, &in, &rec); err != nil {
+		if err := validateRecordInput(db, dsUID, ac.TeamID, &in, &rec); err != nil {
 			response.ErrorBadRequest(c, recordValidationMessage(ac, err))
 			return
+		}
+		if in.Type == TypeHour2DaySplit {
+			existing, err := findHour2DaySplitRecord(db, dsUID, rec.WorkerID, rec.Date, rec.ProjectID, 0)
+			if err != nil {
+				response.ErrorInternal(c, "检查工时记录失败")
+				return
+			}
+			if existing != nil {
+				response.Error(c, http.StatusConflict, response.CodeBadRequest, "该工人当天该工地已有工时统计记录，请在详情中编辑合并")
+				return
+			}
 		}
 		rec.UserID = dsUID
 		rec.CreatedBy = uid
@@ -999,7 +1156,11 @@ func createRecord(db *gorm.DB) gin.HandlerFunc {
 			}
 		}
 		if err := db.Create(&rec).Error; err != nil {
-			response.ErrorInternal(c, "保存失败: "+err.Error())
+			if in.Type == TypeHour2DaySplit && strings.Contains(err.Error(), "idx_work_records_hour2day_split_unique") {
+				response.Error(c, http.StatusConflict, response.CodeBadRequest, "该工人当天该工地已有工时统计记录，请合并到原记录")
+				return
+			}
+			response.ErrorInternal(c, "保存失败")
 			return
 		}
 		fillRecordNamesOne(db, &rec)
@@ -1036,16 +1197,38 @@ func updateRecord(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "参数错误")
 			return
 		}
+		if in.ExpectedUpdatedAt != nil {
+			expected, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(*in.ExpectedUpdatedAt))
+			if err != nil || !rec.UpdatedAt.Equal(expected) {
+				response.Error(c, http.StatusConflict, response.CodeBadRequest, "该记录已被其它页面修改，请刷新后重试")
+				return
+			}
+		}
 		if sw, ok := ac.workerScope(); ok {
 			in.WorkerID = sw
-			in.UnitPriceCents = nil // 员工改待审记录也不能自带单价
-			in.SubsidyCents = nil   // 补贴/扣款同理，员工不能自己给自己加钱
+		}
+		// 与新建记工一致：非老板改记工也不能自带钱数（组长不能靠改单价抬工资）。
+		if !ac.isBoss() {
+			in.UnitPriceCents = nil
+			in.SubsidyCents = nil
 			in.DeductCents = nil
 			in.SubsidyNote = ""
 		}
-		if err := validateRecordInput(db, dsUID, &in, &rec); err != nil {
+		oldRec := rec
+		if err := validateRecordInput(db, dsUID, ac.TeamID, &in, &rec, &oldRec); err != nil {
 			response.ErrorBadRequest(c, recordValidationMessage(ac, err))
 			return
+		}
+		if in.Type == TypeHour2DaySplit {
+			existing, err := findHour2DaySplitRecord(db, dsUID, rec.WorkerID, rec.Date, rec.ProjectID, rec.ID)
+			if err != nil {
+				response.ErrorInternal(c, "检查工时记录失败")
+				return
+			}
+			if existing != nil {
+				response.Error(c, http.StatusConflict, response.CodeBadRequest, "该工人当天该工地已有工时统计记录，请合并到原记录")
+				return
+			}
 		}
 		// 班组长修正被驳回的记录后直接视为审核通过，免得再走一遍审核。
 		if rec.Status == RecordStatusRejected {
@@ -1055,8 +1238,17 @@ func updateRecord(db *gorm.DB) gin.HandlerFunc {
 			rec.ReviewedAt = &now
 			rec.ReviewNote = "班组长修改后生效"
 		}
-		if err := db.Save(&rec).Error; err != nil {
+		res := db.Model(&WorkRecord{}).Where("id = ? AND user_id = ? AND updated_at = ?", rec.ID, dsUID, oldRec.UpdatedAt).Select("*").Updates(&rec)
+		if res.Error != nil {
+			if in.Type == TypeHour2DaySplit && strings.Contains(res.Error.Error(), "idx_work_records_hour2day_split_unique") {
+				response.Error(c, http.StatusConflict, response.CodeBadRequest, "该工人当天该工地已有工时统计记录，请合并到原记录")
+				return
+			}
 			response.ErrorInternal(c, "保存失败")
+			return
+		}
+		if res.RowsAffected == 0 {
+			response.Error(c, http.StatusConflict, response.CodeBadRequest, "该记录已被其它页面修改，请刷新后重试")
 			return
 		}
 		fillRecordNamesOne(db, &rec)
@@ -1113,35 +1305,49 @@ func listAdvances(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
 		ac := loadAccess(db, uid)
-		q := db.Model(&Advance{}).Where("advances.user_id = ?", ac.scopeUser())
-		if sw, ok := ac.workerScope(); ok {
-			q = q.Where("worker_id = ?", sw)
-		} else if v := c.Query("worker_id"); v != "" {
-			q = q.Where("worker_id = ?", v)
-		}
-		// 工地筛选与记工/考勤同一套语义（不传=全部、数字=指定工地、none=未分工地）
-		if pf, ok := parseProjectFilter(c); !ok {
+		// 工地筛选解析提前：非法值直接 400，不进入下面的查询构造
+		pf, ok := parseProjectFilter(c)
+		if !ok {
 			response.ErrorBadRequest(c, "project_id 参数不正确")
 			return
-		} else {
+		}
+		// 每次聚合都起一条全新查询：GORM 的 *gorm.DB 带着上一次的 Select/Group 会污染
+		// 下一次统计（v0.7.17 修月度统计出勤天时踩过），所以这里用闭包按需重建。
+		buildQ := func() *gorm.DB {
+			q := db.Model(&Advance{}).Where("advances.user_id = ?", ac.scopeUser())
+			if sw, ok := ac.workerScope(); ok {
+				q = q.Where("worker_id = ?", sw)
+			} else if v := c.Query("worker_id"); v != "" {
+				q = q.Where("worker_id = ?", v)
+			}
 			q = pf.apply(q)
-		}
-		if v := c.Query("start"); validDate(v) {
-			q = q.Where("date >= ?", v)
-		}
-		if v := c.Query("end"); validDate(v) {
-			q = q.Where("date <= ?", v)
+			if v := c.Query("start"); validDate(v) {
+				q = q.Where("date >= ?", v)
+			}
+			if v := c.Query("end"); validDate(v) {
+				q = q.Where("date <= ?", v)
+			}
+			return q
 		}
 		var total int64
-		q.Count(&total)
+		buildQ().Count(&total)
+		// 筛选总额：必须按筛选条件在 SQL 层聚合。前端只加当前页会误导老板（翻页后金额变小）。
+		var amountTotal int64
+		if err := buildQ().Select("COALESCE(SUM(amount_cents),0)").Scan(&amountTotal).Error; err != nil {
+			response.ErrorInternal(c, "查询失败")
+			return
+		}
 		page, pageSize := utils.NormalizePage(utils.Atoi(c.Query("page"), 1), utils.Atoi(c.Query("page_size"), 20))
 		var items []Advance
-		if err := q.Order("date DESC, id DESC").Offset(utils.Offset(page, pageSize)).Limit(pageSize).Find(&items).Error; err != nil {
+		if err := buildQ().Order("date DESC, id DESC").Offset(utils.Offset(page, pageSize)).Limit(pageSize).Find(&items).Error; err != nil {
 			response.ErrorInternal(c, "查询失败")
 			return
 		}
 		fillAdvanceNames(db, items)
-		response.SuccessPage(c, items, total, page, pageSize)
+		response.Success(c, gin.H{
+			"items": items, "total": total, "page": page, "pageSize": pageSize,
+			"amount_total_cents": amountTotal,
+		})
 	}
 }
 
@@ -1186,7 +1392,7 @@ func createAdvance(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
 		ac := loadAccess(db, uid)
-		if !requireManage(ac) {
+		if !canEditArchive(ac) {
 			forbidden(c)
 			return
 		}
@@ -1239,7 +1445,7 @@ func deleteAdvance(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		uid := currentUID(c)
 		ac := loadAccess(db, uid)
-		if !requireManage(ac) {
+		if !canEditArchive(ac) {
 			forbidden(c)
 			return
 		}

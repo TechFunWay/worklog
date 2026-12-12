@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
-
 )
 
 // Scope identifies who a config belongs to: the whole installation (system,
@@ -126,6 +125,12 @@ func init() {
 		Default: "按天/按时/计件记工，工资自动算", Public: true,
 		Group: "general", Label: "站点描述",
 		Description: "站点的简短介绍",
+	})
+	RegisterConfig(ConfigDef{
+		Key: "site_icon", Scope: ScopeSystem, Type: TypeString,
+		Default: "", Public: true,
+		Group: "general", Label: "应用图标",
+		Description: "自定义应用图标，留空使用默认图标；上传后侧栏、登录页与浏览器标签页同步使用",
 	})
 	RegisterConfig(ConfigDef{
 		Key: "allow_register", Scope: ScopeSystem, Type: TypeBool,

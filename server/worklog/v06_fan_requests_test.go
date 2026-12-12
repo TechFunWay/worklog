@@ -721,15 +721,21 @@ func TestPaymentPermission(t *testing.T) {
 // runV06Upgrade 找到并执行 v0.6.0 回填脚本。
 func runV06Upgrade(t *testing.T, db *gorm.DB) {
 	t.Helper()
+	runUpgrade(t, db, "0.6.0")
+}
+
+// runUpgrade 找到并执行指定版本号的回填脚本。
+func runUpgrade(t *testing.T, db *gorm.DB, version string) {
+	t.Helper()
 	for _, u := range database.Upgrades {
-		if u.Version == "0.6.0" {
+		if u.Version == version {
 			if err := u.Upgrade(db); err != nil {
-				t.Fatalf("执行 v0.6.0 回填失败: %v", err)
+				t.Fatalf("执行 %s 回填失败: %v", version, err)
 			}
 			return
 		}
 	}
-	t.Fatal("没有注册 v0.6.0 回填脚本")
+	t.Fatalf("没有注册 %s 回填脚本", version)
 }
 
 // TestV06MigrationBackfill 老库升级：记工补 wage_cents、历史结算单视为已付清；必须幂等。
@@ -737,13 +743,21 @@ func TestV06MigrationBackfill(t *testing.T) {
 	_, db := setupTest(t)
 
 	// 造 v0.5.x 的数据：只有 amount_cents，没有工钱拆分；结算单没有已付
-	if err := db.Create(&WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-10-01", Type: TypeDay,
-		Quantity: "1", UnitPriceCents: 30000, AmountCents: 30000, Status: RecordStatusApproved}).Error; err != nil {
+	legacyRecord := WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-10-01", Type: TypeDay,
+		Quantity: "1", UnitPriceCents: 30000, AmountCents: 30000, Status: RecordStatusApproved}
+	if err := db.Create(&legacyRecord).Error; err != nil {
 		t.Fatalf("seed legacy record: %v", err)
 	}
-	if err := db.Create(&WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-10-02", Type: TypeRest,
-		Quantity: "0", Status: RecordStatusApproved}).Error; err != nil {
+	if err := db.Exec("UPDATE work_records SET wage_cents = NULL, subsidy_cents = NULL, deduct_cents = NULL WHERE id = ?", legacyRecord.ID).Error; err != nil {
+		t.Fatalf("null legacy record split columns: %v", err)
+	}
+	restRecord := WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-10-02", Type: TypeRest,
+		Quantity: "0", Status: RecordStatusApproved}
+	if err := db.Create(&restRecord).Error; err != nil {
 		t.Fatalf("seed legacy rest: %v", err)
+	}
+	if err := db.Exec("UPDATE work_records SET wage_cents = NULL, subsidy_cents = NULL, deduct_cents = NULL WHERE id = ?", restRecord.ID).Error; err != nil {
+		t.Fatalf("null legacy rest split columns: %v", err)
 	}
 	legacy := Settlement{UserID: 1, WorkerID: 1, WorkerName: "老数据",
 		WorkAmountCents: 8000, AdvanceAmountCents: 500, PayableCents: 7500, PayStatus: PayStatusPaid}
@@ -785,6 +799,175 @@ func TestV06MigrationBackfill(t *testing.T) {
 	db.First(&s2, unpaid.ID)
 	if s1.PaidCents != 7500 || s2.PaidCents != 3000 || s2.PayStatus != PayStatusPartial {
 		t.Fatalf("回填脚本不幂等: legacy=%+v partial=%+v", s1, s2)
+	}
+}
+
+// TestV072BackfillNullSentinel 复现 2026-11-28 界面测试发现的问题：
+// GORM AutoMigrate 给老表加列时填的是 NULL，0.6.0 的哨兵写成「= 0」在 SQL 里
+// 对 NULL 恒为假，一行都命中不了 —— 61 条记工的工钱、2 张结算单的已付全部留空。
+// 这里用原生 SQL 造出 NULL 行，确认 0.7.2 的补跑脚本能修好，且不误伤新数据。
+func TestV072BackfillNullSentinel(t *testing.T) {
+	_, db := setupTest(t)
+
+	// 老库形态：三列都是 NULL（AutoMigrate 加列后的真实状态）
+	legacy := WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-10-03", Type: TypeDay,
+		Quantity: "1", UnitPriceCents: 42000, AmountCents: 42000, Status: RecordStatusApproved}
+	if err := db.Create(&legacy).Error; err != nil {
+		t.Fatalf("seed legacy record: %v", err)
+	}
+	if err := db.Exec("UPDATE work_records SET wage_cents = NULL, subsidy_cents = NULL, deduct_cents = NULL WHERE id = ?", legacy.ID).Error; err != nil {
+		t.Fatalf("null out record: %v", err)
+	}
+	// 休息日：amount 为 0，不该被回填成非 0
+	rest := WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-10-04", Type: TypeRest,
+		Quantity: "0", Status: RecordStatusApproved}
+	if err := db.Create(&rest).Error; err != nil {
+		t.Fatalf("seed rest: %v", err)
+	}
+	if err := db.Exec("UPDATE work_records SET wage_cents = NULL, subsidy_cents = NULL, deduct_cents = NULL WHERE id = ?", rest.ID).Error; err != nil {
+		t.Fatalf("null out rest: %v", err)
+	}
+	// 历史结算单：paid_cents 为 NULL，状态 paid
+	legacySet := Settlement{UserID: 1, WorkerID: 1, WorkerName: "老单",
+		WorkAmountCents: 42000, PayableCents: 42000, PayStatus: PayStatusPaid}
+	if err := db.Create(&legacySet).Error; err != nil {
+		t.Fatalf("seed settlement: %v", err)
+	}
+	if err := db.Exec("UPDATE settlements SET paid_cents = NULL WHERE id = ?", legacySet.ID).Error; err != nil {
+		t.Fatalf("null out settlement: %v", err)
+	}
+	// 新机制的欠薪单：partial + 已付 3000，不许被改成已付清
+	partial := Settlement{UserID: 1, WorkerID: 1, WorkerName: "欠薪",
+		WorkAmountCents: 9000, PayableCents: 9000, PaidCents: 3000, PayStatus: PayStatusPartial}
+	if err := db.Create(&partial).Error; err != nil {
+		t.Fatalf("seed partial: %v", err)
+	}
+	// 新机制的新记工：有补贴与扣款，wage_cents 已正确拆分，不许被覆盖成 amount
+	modern := WorkRecord{UserID: 1, WorkerID: 1, Date: "2026-11-01", Type: TypeDay,
+		Quantity: "1", UnitPriceCents: 30000, WageCents: 30000, SubsidyCents: 1500, DeductCents: 500,
+		AmountCents: 31000, Status: RecordStatusApproved}
+	if err := db.Create(&modern).Error; err != nil {
+		t.Fatalf("seed modern: %v", err)
+	}
+
+	runUpgrade(t, db, "0.7.2")
+
+	var got WorkRecord
+	db.First(&got, legacy.ID)
+	if got.WageCents != 42000 || got.SubsidyCents != 0 || got.DeductCents != 0 {
+		t.Fatalf("NULL 哨兵未修好：老记工工钱仍为空 %+v", got)
+	}
+	var gotRest WorkRecord
+	db.First(&gotRest, rest.ID)
+	if gotRest.WageCents != 0 || gotRest.AmountCents != 0 {
+		t.Fatalf("休息日不该回填工钱: %+v", gotRest)
+	}
+	var gotSet, gotPartial Settlement
+	db.First(&gotSet, legacySet.ID)
+	db.First(&gotPartial, partial.ID)
+	if gotSet.PaidCents != 42000 {
+		t.Fatalf("历史结算单已付未回填: %+v", gotSet)
+	}
+	if gotPartial.PaidCents != 3000 || gotPartial.PayStatus != PayStatusPartial {
+		t.Fatalf("回填误伤了欠薪单: %+v", gotPartial)
+	}
+	var gotModern WorkRecord
+	db.First(&gotModern, modern.ID)
+	if gotModern.WageCents != 30000 || gotModern.SubsidyCents != 1500 || gotModern.DeductCents != 500 {
+		t.Fatalf("回填覆盖了新机制拆分: %+v", gotModern)
+	}
+
+	// 回填后不该再有 NULL（休息日的工钱按 0 补实，避免聚合多一层特例）
+	var nullCnt int64
+	db.Raw("SELECT count(*) FROM work_records WHERE wage_cents IS NULL OR subsidy_cents IS NULL OR deduct_cents IS NULL").Scan(&nullCnt)
+	if nullCnt != 0 {
+		t.Fatalf("回填后仍有 %d 行记工的拆项为 NULL", nullCnt)
+	}
+	db.Raw("SELECT count(*) FROM settlements WHERE paid_cents IS NULL").Scan(&nullCnt)
+	if nullCnt != 0 {
+		t.Fatalf("回填后仍有 %d 张结算单已付为 NULL", nullCnt)
+	}
+
+	// 幂等：再跑一次结果不变
+	runUpgrade(t, db, "0.7.2")
+	db.First(&got, legacy.ID)
+	db.First(&gotModern, modern.ID)
+	if got.WageCents != 42000 || gotModern.SubsidyCents != 1500 {
+		t.Fatalf("0.7.2 回填不幂等: legacy=%+v modern=%+v", got, gotModern)
+	}
+}
+
+// TestBackfillPreservesZeroWageWithSubsidy 防止老库回填把新机制里的合法
+// 「0 工钱 + 补贴」记录误改成「工钱 = 含补贴合计」。两个升级点共用实现，都要覆盖。
+func TestBackfillPreservesZeroWageWithSubsidy(t *testing.T) {
+	for _, version := range []string{"0.6.0", "0.7.2"} {
+		t.Run(version, func(t *testing.T) {
+			_, db := setupTest(t)
+			rec := WorkRecord{
+				UserID: 1, WorkerID: 1, Date: "2026-12-01", Type: TypeDay,
+				Quantity: "1", UnitPriceCents: 0, WageCents: 0, SubsidyCents: 1500,
+				AmountCents: 1500, Status: RecordStatusApproved,
+			}
+			if err := db.Create(&rec).Error; err != nil {
+				t.Fatalf("seed zero-wage subsidy record: %v", err)
+			}
+
+			runUpgrade(t, db, version)
+
+			var got WorkRecord
+			if err := db.First(&got, rec.ID).Error; err != nil {
+				t.Fatalf("reload record: %v", err)
+			}
+			if got.WageCents != 0 || got.SubsidyCents != 1500 || got.AmountCents != 1500 {
+				t.Fatalf("回填误改了零工钱补贴记录: %+v", got)
+			}
+		})
+	}
+}
+
+// TestV074RepairWageInvariant 覆盖已经被旧回填误改的库：按金额不变式校正工钱，
+// 同时保证一致的新记录不被改动，且迁移可重复执行。
+func TestV074RepairWageInvariant(t *testing.T) {
+	_, db := setupTest(t)
+
+	corrupted := WorkRecord{
+		UserID: 1, WorkerID: 1, Date: "2026-12-02", Type: TypeDay,
+		Quantity: "1", UnitPriceCents: 0, WageCents: 1500, SubsidyCents: 1500,
+		AmountCents: 1500, Status: RecordStatusApproved,
+	}
+	if err := db.Create(&corrupted).Error; err != nil {
+		t.Fatalf("seed corrupted record: %v", err)
+	}
+	consistent := WorkRecord{
+		UserID: 1, WorkerID: 1, Date: "2026-12-03", Type: TypeDay,
+		Quantity: "1", UnitPriceCents: 30000, WageCents: 30000, SubsidyCents: 1500, DeductCents: 500,
+		AmountCents: 31000, Status: RecordStatusApproved,
+	}
+	if err := db.Create(&consistent).Error; err != nil {
+		t.Fatalf("seed consistent record: %v", err)
+	}
+
+	runUpgrade(t, db, "0.7.4")
+	var gotCorrupted, gotConsistent WorkRecord
+	if err := db.First(&gotCorrupted, corrupted.ID).Error; err != nil {
+		t.Fatalf("reload corrupted record: %v", err)
+	}
+	if err := db.First(&gotConsistent, consistent.ID).Error; err != nil {
+		t.Fatalf("reload consistent record: %v", err)
+	}
+	if gotCorrupted.WageCents != 0 || gotCorrupted.SubsidyCents != 1500 || gotCorrupted.AmountCents != 1500 {
+		t.Fatalf("不一致工钱未修复: %+v", gotCorrupted)
+	}
+	if gotConsistent.WageCents != 30000 || gotConsistent.SubsidyCents != 1500 || gotConsistent.DeductCents != 500 || gotConsistent.AmountCents != 31000 {
+		t.Fatalf("一致记录被误改: %+v", gotConsistent)
+	}
+
+	runUpgrade(t, db, "0.7.4")
+	if err := db.First(&gotCorrupted, corrupted.ID).Error; err != nil {
+		t.Fatalf("reload corrupted record after rerun: %v", err)
+	}
+	if gotCorrupted.WageCents != 0 {
+		t.Fatalf("0.7.4 修复不幂等: %+v", gotCorrupted)
 	}
 }
 

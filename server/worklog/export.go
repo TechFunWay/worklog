@@ -1,6 +1,7 @@
 package worklog
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"smallgo/server/audit"
 	"smallgo/server/response"
 	"smallgo/server/utils"
 )
@@ -38,20 +40,33 @@ func exportRecordsCSV(db *gorm.DB) gin.HandlerFunc {
 		fillRecordNames(db, records)
 		// 列序约定（v0.6.0）：既有列一律不动，「工钱 / 补贴 / 扣款」追加在末尾，
 		// 免得下游按列位取数的 Excel 模板错位。「金额(元)」仍是该笔应得合计 = 工钱 + 补贴 − 扣款。
-		rows := [][]string{{"日期", "工人", "类型", "数量", "单价(元)", "金额(元)", "工地", "计件项目", "状态", "备注", "工钱(元)", "补贴(元)", "扣款(元)"}}
+		rows := [][]string{{"日期", "工人", "类型", "数量", "单价(元)", "金额(元)", "工地", "计件项目", "状态", "备注", "工钱(元)", "补贴(元)", "扣款(元)", "正常工时", "加班工时", "正常天", "加班天", "合计天"}}
 		for _, r := range records {
 			status := "未结算"
 			if r.SettlementID != nil {
 				status = "已结算"
 			}
-			rows = append(rows, []string{
+			row := []string{
 				r.Date, r.WorkerName, typeLabels[r.Type], r.Quantity,
 				centsToYuanString(r.UnitPriceCents), centsToYuanString(r.AmountCents),
 				r.ProjectName, pieceLabel(r), status, r.Note,
 				centsToYuanString(r.WageCents), centsToYuanString(r.SubsidyCents), centsToYuanString(r.DeductCents),
-			})
+			}
+			rows = append(rows, append(row, splitWorkExportFields(r)...))
 		}
 		writeCSV(c, utils.ExportFilename("记工明细", "csv"), rows)
+	}
+}
+
+func splitWorkExportFields(r WorkRecord) []string {
+	if r.Type != TypeHour2DaySplit {
+		return []string{"", "", "", "", ""}
+	}
+	return []string{
+		r.NormalHours, r.OvertimeHours,
+		fmt.Sprintf("%d", r.NormalDays),
+		fmt.Sprintf("%d", r.OvertimeDayCount),
+		fmt.Sprintf("%d", r.TotalDays),
 	}
 }
 
@@ -79,14 +94,15 @@ func exportMonthlyCSV(db *gorm.DB) gin.HandlerFunc {
 		fillRecordNames(db, records)
 		// 「金额(元)」= 该笔应得合计（已含补贴、已减扣款）；「工钱(元)」才是 数量 × 单价。
 		// 拆出来的三列一律追加在末尾，老模板按列位取数不受影响。
-		rows := [][]string{{"工人", "日期", "类型", "数量", "单价(元)", "金额(元)", "工地", "计件项目", "备注", "工钱(元)", "补贴(元)", "扣款(元)"}}
+		rows := [][]string{{"工人", "日期", "类型", "数量", "单价(元)", "金额(元)", "工地", "计件项目", "备注", "工钱(元)", "补贴(元)", "扣款(元)", "正常工时", "加班工时", "正常天", "加班天", "合计天"}}
 		for _, r := range records {
-			rows = append(rows, []string{
+			row := []string{
 				r.WorkerName, r.Date, typeLabels[r.Type], r.Quantity,
 				centsToYuanString(r.UnitPriceCents), centsToYuanString(r.AmountCents),
 				r.ProjectName, pieceLabel(r), r.Note,
 				centsToYuanString(r.WageCents), centsToYuanString(r.SubsidyCents), centsToYuanString(r.DeductCents),
-			})
+			}
+			rows = append(rows, append(row, splitWorkExportFields(r)...))
 		}
 		writeCSV(c, utils.ExportFilename(fmt.Sprintf("工资月报-%d-%02d", year, month), "csv"), rows)
 	}
@@ -187,11 +203,22 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 		for _, w := range workers {
 			known[w.ID] = true
 		}
+		photoEntries, err := loadPhotoAttendanceEntries(db, dsUID, start, end, pf, photoTeamFilter(ac), uint(workerID))
+		if err != nil {
+			response.ErrorInternal(c, "导出失败")
+			return
+		}
 		var extraIDs []uint
 		for _, r := range records {
 			if !known[r.WorkerID] {
 				known[r.WorkerID] = true
 				extraIDs = append(extraIDs, r.WorkerID)
+			}
+		}
+		for _, e := range photoEntries {
+			if !known[e.WorkerID] {
+				known[e.WorkerID] = true
+				extraIDs = append(extraIDs, e.WorkerID)
 			}
 		}
 		if len(extraIDs) > 0 {
@@ -215,10 +242,12 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 		type dayAgg struct {
 			days, hours, pieces float64
 			rest                bool
+			hasWork             bool
 			amountCents         int64
 			subsidyCents        int64
 			deductCents         int64
 			notes               []string
+			photoCheckin        bool
 		}
 		agg := make(map[uint]map[string]*dayAgg, len(workers))
 		for _, r := range records {
@@ -238,11 +267,18 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 			if r.Type == TypeRest {
 				cell.rest = true
 			} else {
+				cell.hasWork = true
 				qty := parseFloat(r.Quantity)
 				switch r.Type {
 				case TypeDay:
 					cell.days += qty
 				case TypeHour:
+					cell.hours += qty
+				case TypeHour2Day:
+					cell.days += parseFloat(r.ConvertedDays)
+					cell.hours += qty
+				case TypeHour2DaySplit:
+					cell.days += float64(r.TotalDays)
 					cell.hours += qty
 				case TypePiece:
 					cell.pieces += qty
@@ -252,10 +288,26 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 				cell.notes = append(cell.notes, r.Note)
 			}
 		}
+		for _, e := range photoEntries {
+			byDate := agg[e.WorkerID]
+			if byDate == nil {
+				byDate = map[string]*dayAgg{}
+				agg[e.WorkerID] = byDate
+			}
+			cell := byDate[e.Date]
+			if cell == nil {
+				cell = &dayAgg{}
+				byDate[e.Date] = cell
+			}
+			cell.photoCheckin = true
+			if !cell.hasWork {
+				cell.days = 1
+			}
+		}
 
 		// 「金额(元)」= 当天应得合计（已含补贴、已减扣款）；补贴/扣款两列追加在末尾，
 		// 让工人能自己把「数量 × 单价 ≠ 金额」这件事对上账。既有列序不变。
-		rows := [][]string{{"工人", "日期", "点工(天)", "点时(小时)", "计件(数量)", "休息", "金额(元)", "备注", "补贴(元)", "扣款(元)"}}
+		rows := [][]string{{"工人", "日期", "点工(天)", "点时(小时)", "计件(数量)", "休息", "金额(元)", "备注", "补贴(元)", "扣款(元)", "拍照考勤"}}
 		for _, w := range workers {
 			byDate := agg[w.ID]
 			dates := make([]string, 0, len(byDate))
@@ -274,12 +326,16 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 					restMark = "休"
 					totalRest++
 				}
+				workDays := cell.days
+				if !cell.hasWork {
+					workDays = 0
+				}
 				rows = append(rows, []string{
-					w.Name, d, trimFloat(cell.days), trimFloat(cell.hours), trimFloat(cell.pieces),
+					w.Name, d, trimFloat(workDays), trimFloat(cell.hours), trimFloat(cell.pieces),
 					restMark, centsToYuanString(cell.amountCents), strings.Join(cell.notes, "；"),
-					centsToYuanString(cell.subsidyCents), centsToYuanString(cell.deductCents),
+					centsToYuanString(cell.subsidyCents), centsToYuanString(cell.deductCents), photoMark(cell.photoCheckin),
 				})
-				totalDays += cell.days
+				totalDays += workDays
 				totalHours += cell.hours
 				totalPieces += cell.pieces
 				totalAmount += cell.amountCents
@@ -292,7 +348,7 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 				w.Name, "合计", trimFloat(totalDays), trimFloat(totalHours),
 				trimFloat(totalPieces), fmt.Sprintf("%d", totalRest),
 				centsToYuanString(totalAmount), "",
-				centsToYuanString(totalSubsidy), centsToYuanString(totalDeduct),
+				centsToYuanString(totalSubsidy), centsToYuanString(totalDeduct), "",
 			})
 		}
 		writeCSV(c, utils.ExportFilename(name, "csv"), rows)
@@ -353,20 +409,28 @@ func exportReconcileCSV(db *gorm.DB) gin.HandlerFunc {
 			{"期间", res.Start + " 至 " + res.End},
 			{"工地", res.ProjectName},
 			{},
-			{"日期", "类型", "数量", "单价(元)", "金额(元)", "工地", "计件项目", "备注", "工钱(元)", "补贴(元)", "扣款(元)", "补贴说明"},
+			{"日期", "类型", "数量", "单价(元)", "金额(元)", "工地", "计件项目", "备注", "工钱(元)", "补贴(元)", "扣款(元)", "补贴说明", "正常工时", "加班工时", "正常天", "加班天", "合计天"},
 		}
 		for _, it := range res.Items {
 			quantity := it.Quantity
+			price := centsToYuanString(it.UnitPriceCents)
+			if it.Type == TypeHour2Day {
+				quantity = fmt.Sprintf("%s天（%s小时）", trimFloat(it.ConvertedDays), it.Quantity)
+				price = "日单价 " + price
+			} else if it.Type == TypeHour2DaySplit {
+				quantity = fmt.Sprintf("正常%sh+加班%sh=%d天", it.NormalHours, it.OvertimeHours, it.TotalDays)
+			}
 			if it.Rest {
 				quantity = ""
 			}
 			piece := pieceLabelFromName(it.PieceName, it.PieceUnit)
 			rows = append(rows, []string{
 				it.Date, it.TypeLabel, quantity,
-				centsToYuanString(it.UnitPriceCents), centsToYuanString(it.AmountCents),
+				price, centsToYuanString(it.AmountCents),
 				it.ProjectName, piece, it.Note,
 				centsToYuanString(it.WageCents), centsToYuanString(it.SubsidyCents),
 				centsToYuanString(it.DeductCents), it.SubsidyNote,
+				it.NormalHours, it.OvertimeHours, fmt.Sprintf("%d", it.NormalDays), fmt.Sprintf("%d", it.OvertimeDays), fmt.Sprintf("%d", it.TotalDays),
 			})
 		}
 		summary := fmt.Sprintf("点工 %s 天；计时 %s 小时；计件 %s；休息 %d 天",
@@ -377,7 +441,7 @@ func exportReconcileCSV(db *gorm.DB) gin.HandlerFunc {
 				centsToYuanString(res.SubsidyCents), centsToYuanString(res.DeductCents))
 		}
 		rows = append(rows, []string{"合计", "", summary, "", centsToYuanString(res.AmountCents), "", "", "",
-			centsToYuanString(res.WageCents), centsToYuanString(res.SubsidyCents), centsToYuanString(res.DeductCents), ""})
+			centsToYuanString(res.WageCents), centsToYuanString(res.SubsidyCents), centsToYuanString(res.DeductCents), "", "", "", "", "", ""})
 		writeCSV(c, utils.ExportFilename(fmt.Sprintf("对工单-%s-%s至%s", res.Worker.Name, start, end), "csv"), rows)
 	}
 }
@@ -480,6 +544,10 @@ func exportSettlementsCSV(db *gorm.DB) gin.HandlerFunc {
 		name := "结算记录"
 		if withPII {
 			name = "工资表(含银行卡)"
+			// 代发导出会带出身份证号/银行卡号明文，必须显式留痕。
+			// 明细只记录数据范围与字段，不记录任何明文。
+			audit.Log(db, c, "payroll_export_pii", "user", uid,
+				fmt.Sprintf("owner_user_id=%d settlements=%d workers=%d fields=bank_card,id_card", uid, len(items), len(wmap)))
 		}
 		writeCSV(c, utils.ExportFilename(name, "csv"), rows)
 	}
@@ -496,11 +564,20 @@ func settlementDueCents(payableCents, paidCents int64) int64 {
 }
 
 // exportJSON 导出当前用户全部业务数据（JSON 包）。
-func exportJSON(db *gorm.DB) gin.HandlerFunc {
+func exportJSON(baseDB *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
+		db := baseDB
 		ac := loadAccess(db, currentUID(c))
 		uid := ac.scopeUser()
 		sw, isWorker := ac.workerScope()
+		sourceDB := db
+		tx := db.Begin()
+		if tx.Error != nil {
+			response.ErrorInternal(c, "导出失败")
+			return
+		}
+		defer tx.Rollback()
+		db = tx
 		var workers []Worker
 		var projects []Project
 		var pieces []PieceItem
@@ -508,6 +585,12 @@ func exportJSON(db *gorm.DB) gin.HandlerFunc {
 		var records []WorkRecord
 		var advances []Advance
 		var settlements []Settlement
+		shiftRules := make([]ShiftRule, 0)
+		businessRules := make([]BusinessRule, 0)
+		businessRuleAudits := make([]BusinessRuleAudit, 0)
+		photoSessions := make([]PhotoAttendanceSession, 0)
+		photoEntries := make([]PhotoAttendanceEntry, 0)
+		appeals := make([]AttendanceAppeal, 0)
 		// payments（结算单付款流水，v0.6.0）必须一起导出：
 		// 少这一张表，用户「导出备份 → 换机恢复」后结算单上的已付金额就没了来源，
 		// 工资条会从「已付清」倒退回「欠薪」，属于会把人坑到真金白银的缺数据。
@@ -573,18 +656,94 @@ func exportJSON(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorInternal(c, "导出失败")
 			return
 		}
-		data := gin.H{
-			"app":            "worklog",
-			"exported_at":    time.Now().Format(time.RFC3339),
-			"workers":        workers,
-			"projects":       projects,
-			"project_prices": projectPrices,
-			"piece_items":    pieces,
-			"records":        records,
-			"advances":       advances,
-			"settlements":    settlements,
-			"payments":       payments,
+		if !isWorker {
+			if ac.isBoss() {
+				if err := db.Where("user_id = ?", uid).Order("id ASC").Find(&shiftRules).Error; err != nil {
+					response.ErrorInternal(c, "导出失败")
+					return
+				}
+				if err := db.Where("user_id = ?", uid).Order("id ASC").Find(&businessRules).Error; err != nil {
+					response.ErrorInternal(c, "导出失败")
+					return
+				}
+				if err := db.Where("user_id = ?", uid).Order("id ASC").Find(&businessRuleAudits).Error; err != nil {
+					response.ErrorInternal(c, "导出失败")
+					return
+				}
+			}
+			photoQ := db.Where("user_id = ?", uid)
+			entryQ := db.Where("user_id = ?", uid)
+			if !ac.isBoss() && ac.TeamID != nil {
+				photoQ = photoQ.Where("team_id = ?", *ac.TeamID)
+				entryQ = entryQ.Where("team_id = ?", *ac.TeamID)
+			}
+			if err := photoQ.Order("id ASC").Find(&photoSessions).Error; err != nil {
+				response.ErrorInternal(c, "导出失败")
+				return
+			}
+			if err := entryQ.Order("id ASC").Find(&photoEntries).Error; err != nil {
+				response.ErrorInternal(c, "导出失败")
+				return
+			}
+		} else {
+			if err := db.Where("user_id = ? AND worker_id = ?", uid, sw).Order("id ASC").Find(&photoEntries).Error; err != nil {
+				response.ErrorInternal(c, "导出失败")
+				return
+			}
+			sessionIDs := make([]uint, 0)
+			seen := map[uint]bool{}
+			for _, e := range photoEntries {
+				if !seen[e.SessionID] {
+					seen[e.SessionID] = true
+					sessionIDs = append(sessionIDs, e.SessionID)
+				}
+			}
+			if len(sessionIDs) > 0 {
+				if err := db.Where("user_id = ? AND id IN ?", uid, sessionIDs).Order("id ASC").Find(&photoSessions).Error; err != nil {
+					response.ErrorInternal(c, "导出失败")
+					return
+				}
+			}
+			ownRaw, _ := json.Marshal([]uint{sw})
+			for i := range photoSessions {
+				photoSessions[i].WorkerIDs = string(ownRaw)
+				photoSessions[i].Entries = nil
+			}
 		}
+		appealQ := db.Where("user_id = ?", uid)
+		if isWorker {
+			appealQ = appealQ.Where("worker_id = ?", sw)
+		} else if !ac.isBoss() && ac.TeamID != nil {
+			appealQ = appealQ.Where("team_id = ?", *ac.TeamID)
+		}
+		if err := appealQ.Order("id ASC").Find(&appeals).Error; err != nil {
+			response.ErrorInternal(c, "导出失败")
+			return
+		}
+		data := gin.H{
+			"app":                  "worklog",
+			"exported_at":          time.Now().Format(time.RFC3339),
+			"workers":              workers,
+			"projects":             projects,
+			"project_prices":       projectPrices,
+			"piece_items":          pieces,
+			"records":              records,
+			"advances":             advances,
+			"settlements":          settlements,
+			"payments":             payments,
+			"shift_rules":          shiftRules,
+			"business_rules":       businessRules,
+			"business_rule_audits": businessRuleAudits,
+			"photo_sessions":       photoSessions,
+			"photo_entries":        photoEntries,
+			"attendance_appeals":   appeals,
+		}
+		if err := tx.Commit().Error; err != nil {
+			response.ErrorInternal(c, "导出失败")
+			return
+		}
+		audit.Log(sourceDB, c, "worklog_json_export", "user", uid,
+			fmt.Sprintf("role=%s worker_scope=%d records=%d settlements=%d photo_sessions=%d photo_entries=%d appeals=%d", ac.Role, sw, len(records), len(settlements), len(photoSessions), len(photoEntries), len(appeals)))
 		if err := utils.WriteJSONFile(c, utils.ExportFilename("工记数据备份", "json"), data); err != nil {
 			response.ErrorInternal(c, "导出失败")
 		}
@@ -610,6 +769,7 @@ func exportDB(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorInternal(c, "备份失败: "+err.Error())
 			return
 		}
+		audit.Log(db, c, "worklog_db_export", "user", currentUID(c), "full_database_snapshot")
 		c.Header("Content-Type", "application/octet-stream")
 		c.FileAttachment(backupPath, filepath.Base(backupPath))
 	}

@@ -1,15 +1,16 @@
 // 底部避让（--app-bottom-inset）
 //
-// 背景（Gitee issue IKNAOC）：飞牛手机 App 用内嵌 WebView 打开应用时，
-// 安卓三键导航条（返回/Home/无障碍）直接压在页面底部导航上——iOS 的刘海
-// 与横条会进 env(safe-area-inset-bottom)，但安卓 WebView 基本恒报 0，
-// 靠 env() 挡不住，必须自己留出一段底部空间。
+// 背景（Gitee issue IKNAOC）：早期反馈过「飞牛手机 App 里安卓三键导航条压在
+// 底部菜单上」。当时的做法是按安卓 UA 兜底留 48px，但 2026-11-28 用户实测
+// 安卓 Chrome 与飞牛 App 里底栏本来就贴底，那 48px 反而成了刺眼的空白。
 //
-// 做法：
-// - 自动档：安卓触屏环境默认预留 48px（三键导航条的常见高度），
-//   并取 env(safe-area-inset-bottom) 的实测值兜底（iOS 上 env 有值就用它）；
-// - 手动档：偏好设置里可切 0 / 24 / 48 / 72px（不同 ROM 导航条高度不同，
-//   全面屏手势条很薄，用户可自己调）；
+// 做法（2026-11-28 改口径：默认不留白）：
+// - 自动档：**一律不留白**，只认 env(safe-area-inset-bottom) 的实测值。
+//   早期写的是「安卓 WebView 兜底 48px」，但用户实测（安卓 Chrome 与飞牛 App）
+//   底栏本来就贴底、系统栏并没有压住它，那 48px 变成底栏下面一条刺眼的空白。
+//   与其按 UA 猜机型，不如默认贴底、真被压住时让用户在偏好设置里手动加；
+// - 手动档：偏好设置里可切 0 / 24 / 48 / 72px（个别 ROM 确实会压住底栏，
+//   用户可自己调，设置只影响这台设备）；
 // - 结果写进 <html> 的 CSS 变量 --app-bottom-inset，底部导航、main 的
 //   底部内边距、贴底弹窗（Modal / ConfirmDialog）全部读同一个变量。
 // 设置存 localStorage——这是「本机这台设备」的观感参数，不进服务端配置。
@@ -26,9 +27,6 @@ export const INSET_PRESETS: { value: InsetMode; label: string }[] = [
   { value: 48, label: '标准' },
   { value: 72, label: '较宽' },
 ]
-
-/** 安卓三键导航条的常见高度（px），自动档在安卓上的默认预留 */
-const ANDROID_NAV_PX = 48
 
 export function readInsetMode(): InsetMode {
   const raw = localStorage.getItem(STORAGE_KEY)
@@ -48,15 +46,13 @@ function measureEnvInset(): number {
   return v
 }
 
-function isAndroidTouch(): boolean {
-  return /Android|HarmonyOS/i.test(navigator.userAgent || '')
-}
-
 /** 当前模式换算出的实际 px */
 export function resolveInsetPx(mode: InsetMode): number {
   const env = measureEnvInset()
+  // 自动档只认 env()：系统栏真压住底栏时（iOS 刘海机、个别安卓 ROM）浏览器会
+  // 把高度报进 env(safe-area-inset-bottom)，不需要也不该按 UA 猜着加。
   if (mode !== 'auto') return Math.max(mode, env)
-  return Math.max(env, isAndroidTouch() ? ANDROID_NAV_PX : 0)
+  return env
 }
 
 /** 把当前档位写进 --app-bottom-inset；主题/旋转/档位变化后都应调用 */

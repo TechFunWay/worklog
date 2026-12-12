@@ -11,6 +11,30 @@
     </div>
 
     <div v-else class="space-y-4">
+      <!-- 应用图标：上传后侧栏、登录页与浏览器标签页同步使用 -->
+      <div class="surface rounded-2xl p-4 sm:p-6">
+        <div class="flex flex-col sm:flex-row sm:items-center gap-4">
+          <div class="w-16 h-16 rounded-2xl bg-brand-gradient text-white font-display text-2xl font-extrabold flex items-center justify-center shadow-glow shrink-0 overflow-hidden">
+            <img v-if="siteIcon" :src="siteIconPreview" alt="当前应用图标" class="w-full h-full object-cover" />
+            <span v-else>{{ (authStore.siteTitle || '工').charAt(0) }}</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <h3 class="text-sm font-bold text-foreground">应用图标</h3>
+            <p class="mt-1 text-xs leading-relaxed text-muted-foreground">
+              支持 PNG / JPG / WebP / GIF，建议正方形、不超过 2MB。上传后左侧菜单、登录页和浏览器标签页会同步使用。
+            </p>
+            <div class="mt-2.5 flex flex-wrap items-center gap-2">
+              <button type="button" class="btn-brand min-h-11 cursor-pointer" :disabled="iconUploading" @click="iconInput?.click()">
+                {{ iconUploading ? '上传中…' : '上传图标' }}
+              </button>
+              <input ref="iconInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" class="hidden" @change="onIconChange" />
+              <button v-if="siteIcon" type="button" class="btn-ghost min-h-11" :disabled="iconUploading" @click="resetIcon">恢复默认</button>
+              <span v-if="hint" class="text-xs text-emerald-600 dark:text-emerald-400">{{ hint }}</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <!-- 导出目录（自定义卡片：需要目录选择器，通用配置表单放不下） -->
       <div class="surface rounded-2xl p-4 sm:p-6 space-y-4">
         <div>
@@ -33,9 +57,12 @@
         </div>
         <div class="border-t border-border pt-4 space-y-2">
           <h4 class="text-sm font-bold text-foreground">立即导出一次（用于验证目录是否可写）</h4>
+          <!-- 下拉与按钮必须同高。原来 SelectMenu 的 class 落在外层容器上，!py-2 把容器
+               撑到 54px（内层触发器只有 38px），旁边 44px 的按钮就比它高出一截。
+               这里两边都钉死 h-10（40px，主按钮档位），容器不再加纵向内边距。 -->
           <div class="flex flex-wrap gap-2 items-center">
-            <SelectMenu v-model="testScope" :options="scopeOptions" class="!py-2 text-sm w-48" />
-            <button type="button" class="btn-brand min-h-11" :disabled="running" @click="runNow">{{ running ? '导出中…' : '立即导出' }}</button>
+            <SelectMenu v-model="testScope" :options="scopeOptions" class="text-sm w-48 [&>button]:h-10 [&>button]:!py-0" />
+            <button type="button" class="btn-brand h-10" :disabled="running" @click="runNow">{{ running ? '导出中…' : '立即导出' }}</button>
           </div>
           <p v-if="lastFiles.length" class="text-xs text-muted-foreground break-all">已生成：{{ lastFiles.join('、') }}</p>
         </div>
@@ -54,7 +81,7 @@
         </div>
         <div v-if="mkdirMode" class="flex gap-2 items-center">
           <input v-model="newDirName" class="input-field flex-1 !py-1.5 text-xs" placeholder="新文件夹名，如 工资表" maxlength="40" />
-          <button type="button" class="btn-brand !py-1.5 text-xs" @click="doMkdir">创建</button>
+          <button type="button" class="btn-brand !py-1.5 text-xs" data-modal-submit @click="doMkdir">创建</button>
           <button type="button" class="btn-ghost !py-1.5 text-xs" @click="mkdirMode = false">取消</button>
         </div>
         <div class="max-h-64 overflow-y-auto divide-y divide-border rounded-xl border border-border">
@@ -77,8 +104,10 @@ import ConfigGroupList from '../components/ConfigGroupList.vue'
 import Modal from '../components/Modal.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import { getSystemConfigMeta, updateConfig } from '../api/config'
-import { fsList, fsMkdir, runAutoExportNow, type FsDirEntry } from '../api/worklog'
+import { fsList, fsMkdir, runAutoExportNow, uploadAppIcon, type FsDirEntry } from '../api/worklog'
 import type { ConfigMeta } from '../api/config'
+import { useAuthStore } from '../stores/auth'
+import { resolveAppUrl } from '../utils/asset-url'
 
 const items = ref<ConfigMeta[]>([])
 const loading = ref(false)
@@ -86,16 +115,72 @@ const errorMsg = ref('')
 const listRef = ref<InstanceType<typeof ConfigGroupList> | null>(null)
 
 // 导出目录/允许根目录这两项从通用表单里拿出来，用带「浏览」的自定义卡片渲染。
-const HIDDEN_KEYS = ['worklog.export_dir', 'worklog.allowed_export_roots']
+const HIDDEN_KEYS = ['worklog.export_dir', 'worklog.allowed_export_roots', 'site_icon']
 const genericItems = computed(() => items.value.filter(it => !HIDDEN_KEYS.includes(it.key)))
 const exportDir = ref('')
 const allowedRoots = ref('')
 const hint = ref('')
 const savingCfg = ref(false)
+const authStore = useAuthStore()
+const siteIcon = ref('')
+const siteIconPreview = computed(() => siteIcon.value ? resolveAppUrl(siteIcon.value, import.meta.env.BASE_URL) : '')
+const iconUploading = ref(false)
+const iconInput = ref<HTMLInputElement | null>(null)
 
 function syncFromItems() {
   exportDir.value = items.value.find(it => it.key === 'worklog.export_dir')?.value || ''
   allowedRoots.value = items.value.find(it => it.key === 'worklog.allowed_export_roots')?.value || ''
+  siteIcon.value = items.value.find(it => it.key === 'site_icon')?.value || ''
+}
+
+async function onIconChange(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+    errorMsg.value = '仅支持 PNG、JPG、WebP 或 GIF 图片'
+    return
+  }
+  if (file.size > 2 * 1024 * 1024) {
+    errorMsg.value = '图标文件不能超过 2MB'
+    return
+  }
+  iconUploading.value = true
+  errorMsg.value = ''
+  try {
+    const res = await uploadAppIcon(file)
+    if (res.data?.code !== 0) {
+      errorMsg.value = res.data?.message || '上传失败'
+      return
+    }
+    const path = res.data.data?.path || ''
+    await updateConfig('site_icon', path)
+    siteIcon.value = path
+    authStore.setSiteIcon(path)
+    hint.value = '图标已更新'
+    setTimeout(() => (hint.value = ''), 2500)
+  } catch (err: any) {
+    errorMsg.value = err.response?.data?.message || '上传失败'
+  } finally {
+    iconUploading.value = false
+  }
+}
+
+async function resetIcon() {
+  iconUploading.value = true
+  errorMsg.value = ''
+  try {
+    await updateConfig('site_icon', '')
+    siteIcon.value = ''
+    authStore.setSiteIcon('')
+    hint.value = '已恢复默认图标'
+    setTimeout(() => (hint.value = ''), 2500)
+  } catch (err: any) {
+    errorMsg.value = err.response?.data?.message || '恢复失败'
+  } finally {
+    iconUploading.value = false
+  }
 }
 
 // 目录选择器

@@ -32,6 +32,8 @@ USER appuser
 EXPOSE 8909
 VOLUME ["/app/data"]
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \
-  CMD wget -qO- http://localhost:8909/api/version || exit 1
+  # 用 /api/health（内部会 SELECT 1）而不是 /api/version：后者不碰数据库，
+  # SQLite 损坏或只读时容器仍会被标成 healthy。
+  CMD wget -qO- http://localhost:8909/api/health || exit 1
 ENTRYPOINT ["./worklog"]
 CMD ["-data-dir", "/app/data", "-web-dir", "./static/dist"]

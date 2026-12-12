@@ -56,6 +56,7 @@ func init() {
 type attendanceExportSpec struct {
 	// 网格构建使用（attendance_grid.go）
 	dsUID       uint
+	photoTeamID *uint
 	start       string
 	end         string
 	pf          projectFilter
@@ -193,6 +194,7 @@ func parseAttendanceExportSpec(c *gin.Context, db *gorm.DB) (*attendanceExportSp
 	}
 	spec.ProjectFilter = pf
 	spec.dsUID = dsUID
+	spec.photoTeamID = photoTeamFilter(ac)
 	spec.pf = pf
 	spec.start, spec.end = spec.Start, spec.End
 	name, err := pf.resolveProjectName(db, dsUID)
@@ -257,7 +259,7 @@ func saveExportFile(dir, name string, data []byte) (string, error) {
 		return "", err
 	}
 	final := filepath.Join(dir, cleanBase+ext)
-	for i := 2; i <= 999; i++ {
+	for i := 2; ; i++ {
 		if _, err := os.Stat(final); errors.Is(err, os.ErrNotExist) {
 			break
 		}
@@ -283,7 +285,9 @@ func saveExportFile(dir, name string, data []byte) (string, error) {
 		cleanup()
 		return "", err
 	}
-	if err := os.Chmod(tmpName, 0o644); err != nil {
+	// 导出文件可能包含工资、身份证号、银行卡号等敏感信息，落盘权限
+	// 收紧为仅当前服务账号可读写；临时文件本身由 CreateTemp 创建为 0600。
+	if err := os.Chmod(tmpName, 0o600); err != nil {
 		cleanup()
 		return "", err
 	}

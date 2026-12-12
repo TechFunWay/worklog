@@ -13,6 +13,7 @@ package worklog
 
 import (
 	"errors"
+	"math/big"
 	"sort"
 	"strconv"
 	"strings"
@@ -125,17 +126,19 @@ func parseDateRange(c *gin.Context) (string, string, bool) {
 // 金额口径（v0.6.0 起）：AmountCents = SUM(amount_cents)，补贴已并入、扣款已减掉；
 // SubsidyCents / DeductCents 只是把合计拆开看，不参与重算（同 attendanceGridTotals）。
 type attendanceRangeRow struct {
-	WorkerID     uint    `json:"worker_id"`
-	WorkerName   string  `json:"worker_name"`
-	AttendDays   int     `json:"attend_days"` // 有非休息记录的自然日数
-	Days         float64 `json:"days"`        // 点工数量合计（折合工数）
-	Hours        float64 `json:"hours"`
-	Pieces       float64 `json:"pieces"`
-	RestCount    int     `json:"rest_count"` // 有休息记录的自然日数
-	AmountCents  int64   `json:"amount_cents"`
-	RecordCount  int64   `json:"record_count"`
-	SubsidyCents int64   `json:"subsidy_cents"`
-	DeductCents  int64   `json:"deduct_cents"`
+	WorkerID         uint    `json:"worker_id"`
+	WorkerName       string  `json:"worker_name"`
+	AttendDays       int     `json:"attend_days"` // 有非休息记录的自然日数
+	Days             float64 `json:"days"`        // 兼容字段：含纯拍照合成天
+	WorkDays         float64 `json:"work_days"`   // 真实点工/折天数量，不含纯拍照
+	Hours            float64 `json:"hours"`
+	Pieces           float64 `json:"pieces"`
+	RestCount        int     `json:"rest_count"` // 有休息记录的自然日数
+	AmountCents      int64   `json:"amount_cents"`
+	RecordCount      int64   `json:"record_count"`
+	SubsidyCents     int64   `json:"subsidy_cents"`
+	DeductCents      int64   `json:"deduct_cents"`
+	PhotoCheckinDays int     `json:"photo_checkin_days,omitempty"`
 }
 
 // statsAttendanceRange 时间段考勤：按工人返回出勤天数、点工/计时/计件、休息与工钱。
@@ -177,7 +180,13 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 			return q
 		}
 
-		// 选定要出行的工人：指定工人 / 全部在职工人 + 时间段内有记录的工人。
+		photoEntries, err := loadPhotoAttendanceEntries(db, dsUID, start, end, pf, photoTeamFilter(ac), uint(workerID))
+		if err != nil {
+			response.ErrorInternal(c, "查询失败")
+			return
+		}
+
+		// 选定要出行的工人：指定工人 / 全部在职工人 + 时间段内有记录或拍照考勤的工人。
 		var workers []Worker
 		var singleWorker *Worker
 		if workerID > 0 {
@@ -194,6 +203,9 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 				response.ErrorInternal(c, "查询失败")
 				return
 			}
+			for _, e := range photoEntries {
+				touched = append(touched, e.WorkerID)
+			}
 			wq := db.Where("user_id = ? AND status = ?", dsUID, "active")
 			if len(touched) > 0 {
 				wq = db.Where("user_id = ? AND (status = ? OR id IN ?)", dsUID, "active", touched)
@@ -208,14 +220,24 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 			WorkerID uint
 			Type     string
 			Total    float64
-			Amount   int64
-			Cnt      int64
-			Subsidy  int64
-			Deduct   int64
+			// ConvertedDays 小时折天记录的折合天数合计（其余类型为 0）。
+			ConvertedDays float64
+			SplitDays     float64
+			Amount        int64
+			Cnt           int64
+			Subsidy       int64
+			Deduct        int64
 		}
 		var sums []typeSum
 		if err := buildRecordQ().
-			Select("worker_id, type, COALESCE(SUM(CAST(quantity AS REAL)),0) AS total, COALESCE(SUM(amount_cents),0) AS amount, COUNT(*) AS cnt, COALESCE(SUM(subsidy_cents),0) AS subsidy, COALESCE(SUM(deduct_cents),0) AS deduct").
+			// 折合天数用 SQL 现算（工时 ÷ 折算基数），不累加落库的近似值：
+			// 2/3 落库成 0.6667，3 条累加就变 2.0001，统计会飘。这里直接精确除。
+			Select("worker_id, type, COALESCE(SUM(CAST(quantity AS REAL)),0) AS total, " +
+				"COALESCE(SUM(CASE WHEN type = 'hour2day' AND CAST(hours_per_day AS REAL) > 0 " +
+				"THEN CAST(quantity AS REAL) / CAST(hours_per_day AS REAL) ELSE 0 END),0) AS converted_days, " +
+				"COALESCE(SUM(CASE WHEN type = 'hour2day_split' THEN total_days ELSE 0 END),0) AS split_days, " +
+				"COALESCE(SUM(amount_cents),0) AS amount, COUNT(*) AS cnt, " +
+				"COALESCE(SUM(subsidy_cents),0) AS subsidy, COALESCE(SUM(deduct_cents),0) AS deduct").
 			Group("worker_id, type").Scan(&sums).Error; err != nil {
 			response.ErrorInternal(c, "查询失败")
 			return
@@ -249,7 +271,18 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 			switch s.Type {
 			case TypeDay:
 				row.Days += s.Total
+				row.WorkDays += s.Total
 			case TypeHour:
+				row.Hours += s.Total
+			case TypeHour2Day:
+				// 小时折天：折合天数计入 Days（与点工同口径可直接相加），
+				// 原始工时另计到 Hours 供核对；两者不互相转换，避免重复计算。
+				row.Days += s.ConvertedDays
+				row.WorkDays += s.ConvertedDays
+				row.Hours += s.Total
+			case TypeHour2DaySplit:
+				row.Days += s.SplitDays
+				row.WorkDays += s.SplitDays
 				row.Hours += s.Total
 			case TypePiece:
 				row.Pieces += s.Total
@@ -269,6 +302,41 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 				row.RestCount = d.N
 			}
 		}
+		var workDateRows []struct {
+			WorkerID uint
+			Date     string
+		}
+		if err := buildRecordQ().Where("type <> ?", TypeRest).Select("DISTINCT worker_id, date").Scan(&workDateRows).Error; err != nil {
+			response.ErrorInternal(c, "查询失败")
+			return
+		}
+		workDates := make(map[uint]map[string]bool, len(workDateRows))
+		for _, r := range workDateRows {
+			if workDates[r.WorkerID] == nil {
+				workDates[r.WorkerID] = map[string]bool{}
+			}
+			workDates[r.WorkerID][r.Date] = true
+		}
+		photoDates := make(map[uint]map[string]bool)
+		for _, e := range photoEntries {
+			row := byWorker[e.WorkerID]
+			if row == nil {
+				row = &attendanceRangeRow{WorkerID: e.WorkerID}
+				byWorker[e.WorkerID] = row
+			}
+			if photoDates[e.WorkerID] == nil {
+				photoDates[e.WorkerID] = map[string]bool{}
+			}
+			if photoDates[e.WorkerID][e.Date] {
+				continue
+			}
+			photoDates[e.WorkerID][e.Date] = true
+			row.PhotoCheckinDays++
+			if !workDates[e.WorkerID][e.Date] {
+				row.AttendDays++
+				row.Days++
+			}
+		}
 
 		rows := make([]attendanceRangeRow, 0, len(workers))
 		total := attendanceRangeRow{WorkerName: "合计"}
@@ -277,6 +345,7 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 			rows = append(rows, row)
 			total.AttendDays += row.AttendDays
 			total.Days += row.Days
+			total.WorkDays += row.WorkDays
 			total.Hours += row.Hours
 			total.Pieces += row.Pieces
 			total.RestCount += row.RestCount
@@ -284,6 +353,7 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 			total.SubsidyCents += row.SubsidyCents
 			total.DeductCents += row.DeductCents
 			total.RecordCount += row.RecordCount
+			total.PhotoCheckinDays += row.PhotoCheckinDays
 		}
 		// 指定单个工人时也按姓名排序（单行无影响）；全部工人按姓名/档案号稳定排序。
 		sort.SliceStable(rows, func(i, j int) bool {
@@ -315,22 +385,29 @@ func statsAttendanceRange(db *gorm.DB) gin.HandlerFunc {
 // WageCents / SubsidyCents / DeductCents 与 SubsidyNote 就是为了让对工单能把这点
 // 差额摆在明面上（粉丝原话：别让工人对不上账），它们是拆项，不再往 AmountCents 上加。
 type reconcileItem struct {
-	ID             uint   `json:"id"`
-	Date           string `json:"date"`
-	Type           string `json:"type"`
-	TypeLabel      string `json:"type_label"`
-	Quantity       string `json:"quantity"`
-	UnitPriceCents int64  `json:"unit_price_cents"`
-	WageCents      int64  `json:"wage_cents"`
-	SubsidyCents   int64  `json:"subsidy_cents"`
-	SubsidyNote    string `json:"subsidy_note"`
-	DeductCents    int64  `json:"deduct_cents"`
-	AmountCents    int64  `json:"amount_cents"`
-	ProjectName    string `json:"project_name"`
-	PieceName      string `json:"piece_name"`
-	PieceUnit      string `json:"piece_unit"`
-	Note           string `json:"note"`
-	Rest           bool   `json:"rest"`
+	ID             uint    `json:"id"`
+	Date           string  `json:"date"`
+	Type           string  `json:"type"`
+	TypeLabel      string  `json:"type_label"`
+	Quantity       string  `json:"quantity"`
+	ConvertedDays  float64 `json:"converted_days,omitempty"`
+	UnitPriceCents int64   `json:"unit_price_cents"`
+	WageCents      int64   `json:"wage_cents"`
+	SubsidyCents   int64   `json:"subsidy_cents"`
+	SubsidyNote    string  `json:"subsidy_note"`
+	DeductCents    int64   `json:"deduct_cents"`
+	AmountCents    int64   `json:"amount_cents"`
+	ProjectName    string  `json:"project_name"`
+	PieceName      string  `json:"piece_name"`
+	PieceUnit      string  `json:"piece_unit"`
+	Note           string  `json:"note"`
+	Rest           bool    `json:"rest"`
+	NormalHours    string  `json:"normal_hours,omitempty"`
+	OvertimeHours  string  `json:"overtime_hours,omitempty"`
+	NormalDays     int64   `json:"normal_days,omitempty"`
+	OvertimeDays   int64   `json:"overtime_days,omitempty"`
+	TotalDays      int64   `json:"total_days,omitempty"`
+	RoundingMode   string  `json:"rounding_mode,omitempty"`
 }
 
 // reconcileResult 对工单数据：工人 + 期间 + 工地 + 合计 + 逐条明细。
@@ -411,6 +488,12 @@ func buildReconcile(db *gorm.DB, dsUID, workerID uint, start, end string, pf pro
 			PieceUnit:      r.PieceUnit,
 			Note:           r.Note,
 			Rest:           rest,
+			NormalHours:    r.NormalHours,
+			OvertimeHours:  r.OvertimeHours,
+			NormalDays:     r.NormalDays,
+			OvertimeDays:   r.OvertimeDayCount,
+			TotalDays:      r.TotalDays,
+			RoundingMode:   r.RoundingMode,
 		})
 		// 合计仍然只累 amount_cents；下面三行是拆项，加起来不等于合计是设计如此
 		// （补贴与扣款已经在 amount_cents 里进出了）。
@@ -429,6 +512,20 @@ func buildReconcile(db *gorm.DB, dsUID, workerID uint, start, end string, pf pro
 		case TypeDay:
 			res.Days += qty
 		case TypeHour:
+			res.Hours += qty
+		case TypeHour2Day:
+			if hours, ok := new(big.Rat).SetString(r.Quantity); ok {
+				if hpd, err := hoursPerDayRat(r.HoursPerDay); err == nil {
+					if days, err := convertHoursToDays(hours, hpd); err == nil {
+						f, _ := days.Float64()
+						res.Days += f
+						res.Items[len(res.Items)-1].ConvertedDays = f
+					}
+				}
+			}
+			res.Hours += qty
+		case TypeHour2DaySplit:
+			res.Days += float64(r.TotalDays)
 			res.Hours += qty
 		case TypePiece:
 			res.Pieces += qty

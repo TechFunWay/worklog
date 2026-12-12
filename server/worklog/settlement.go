@@ -27,18 +27,25 @@ type detailRecord struct {
 	Type           string `json:"type"`
 	TypeLabel      string `json:"type_label"`
 	Quantity       string `json:"quantity"`
+	ConvertedDays  string `json:"converted_days,omitempty"`
 	UnitPriceCents int64  `json:"unit_price_cents"`
 	// 补贴/扣款快照（v0.6.0）。工资条必须能写成「工钱 + 补贴 − 扣款」，
 	// 只给一个含补贴的合计，工人对不上账。
-	WageCents    int64  `json:"wage_cents"`
-	SubsidyCents int64  `json:"subsidy_cents,omitempty"`
-	SubsidyNote  string `json:"subsidy_note,omitempty"`
-	DeductCents  int64  `json:"deduct_cents,omitempty"`
-	AmountCents  int64  `json:"amount_cents"`
-	ProjectName  string `json:"project_name,omitempty"`
-	PieceName    string `json:"piece_name,omitempty"`
-	PieceUnit    string `json:"piece_unit,omitempty"`
-	Note         string `json:"note,omitempty"`
+	WageCents     int64  `json:"wage_cents"`
+	SubsidyCents  int64  `json:"subsidy_cents,omitempty"`
+	SubsidyNote   string `json:"subsidy_note,omitempty"`
+	DeductCents   int64  `json:"deduct_cents,omitempty"`
+	AmountCents   int64  `json:"amount_cents"`
+	ProjectName   string `json:"project_name,omitempty"`
+	PieceName     string `json:"piece_name,omitempty"`
+	PieceUnit     string `json:"piece_unit,omitempty"`
+	Note          string `json:"note,omitempty"`
+	NormalHours   string `json:"normal_hours,omitempty"`
+	OvertimeHours string `json:"overtime_hours,omitempty"`
+	NormalDays    int64  `json:"normal_days,omitempty"`
+	OvertimeDays  int64  `json:"overtime_days,omitempty"`
+	TotalDays     int64  `json:"total_days,omitempty"`
+	RoundingMode  string `json:"rounding_mode,omitempty"`
 }
 
 type detailAdvance struct {
@@ -395,7 +402,6 @@ func recalcSettlementPaid(tx *gorm.DB, settlementID uint) error {
 	}).Error; err != nil {
 		return err
 	}
-	_ = row.Cnt
 	return nil
 }
 
@@ -406,10 +412,12 @@ func fillSettlementDerived(s *Settlement, paymentCount int) {
 	if s.PayStatus == "" {
 		s.PayStatus = payStatusOf(s.PayableCents, s.PaidCents)
 	}
-	if s.PaidCents == 0 && s.PayStatus == PayStatusPaid {
+	if s.PaidCents == 0 && s.PayStatus == PayStatusPaid && s.PayableCents > 0 {
 		// v0.6.0 之前的历史结算单没有流水，语义上就是「一次性付清」；
 		// 回填脚本没跑时（如未注入版本号的开发构建）在这里兜底，
 		// 否则整批历史工资条会显示成「全额欠薪」。
+		// 只在应付为正时兜底：借支倒挂的单应付是负数，把它复制成「已付」会让
+		// 工资条显示负数已付（历史脏数据的成因之一）。
 		s.PaidCents = s.PayableCents
 	}
 	s.DueCents = s.PayableCents - s.PaidCents
@@ -436,9 +444,14 @@ func doSettle(tx *gorm.DB, uid, workerID uint, in settleInput) (*Settlement, err
 		return nil, fmt.Errorf("调整金额过大，请核对")
 	}
 	payable := summary.PayableCents + in.AdjustCents
-	// 本次实付：没传就是全额付清。分期只在应付为正时有意义（借支倒挂时
-	// 「先付一部分」没有可付的基数，引导用调整项把账做平）。
+	// 本次实付：没传就是全额付清，但**最多付到 0**。借支多于记工时应付是负数，
+	// 这时本来就没什么可付的；早期实现直接 paid=payable 会写出一条负数付款流水，
+	// 工资条与工资表于是显示「已付 ¥-500.00」，看起来像老板倒收了钱。
+	// 负应付的语义是「工人还欠老板」，留在应付/尚欠里体现即可，不产生付款。
 	paid := payable
+	if paid < 0 {
+		paid = 0
+	}
 	if in.PaidCents != nil {
 		paid = *in.PaidCents
 		if paid < 0 {
@@ -469,10 +482,13 @@ func doSettle(tx *gorm.DB, uid, workerID uint, in settleInput) (*Settlement, err
 	for _, r := range records {
 		detail.Records = append(detail.Records, detailRecord{
 			RecordID: r.ID, Date: r.Date, Type: r.Type, TypeLabel: typeLabels[r.Type],
-			Quantity: r.Quantity, UnitPriceCents: r.UnitPriceCents,
+			Quantity: r.Quantity, ConvertedDays: r.ConvertedDays, UnitPriceCents: r.UnitPriceCents,
 			WageCents: r.WageCents, SubsidyCents: r.SubsidyCents, SubsidyNote: r.SubsidyNote, DeductCents: r.DeductCents,
 			AmountCents: r.AmountCents, ProjectName: r.ProjectName,
 			PieceName: r.PieceName, PieceUnit: r.PieceUnit, Note: r.Note,
+			NormalHours: r.NormalHours, OvertimeHours: r.OvertimeHours,
+			NormalDays: r.NormalDays, OvertimeDays: r.OvertimeDayCount,
+			TotalDays: r.TotalDays, RoundingMode: r.RoundingMode,
 		})
 	}
 	for _, a := range advances {
@@ -706,7 +722,16 @@ func batchSettlement(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
-// fillSettlementWorkerNo 给结算单补工人的工号（同姓名区分用；非敏感，可下发）。
+// settlementWorkerNo 查单个工人的工号（同姓名区分用；非敏感，可下发）。
+func settlementWorkerNo(db *gorm.DB, workerID uint) string {
+	var w Worker
+	if err := db.Select("id", "worker_no").Where("id = ?", workerID).First(&w).Error; err != nil {
+		return ""
+	}
+	return w.WorkerNo
+}
+
+// fillSettlementWorkerNo 给结算单列表批量补工人的工号。
 func fillSettlementWorkerNo(db *gorm.DB, items []Settlement) {
 	if len(items) == 0 {
 		return
@@ -716,7 +741,7 @@ func fillSettlementWorkerNo(db *gorm.DB, items []Settlement) {
 		ids = append(ids, s.WorkerID)
 	}
 	var ws []Worker
-	db.Where("id IN ?", ids).Find(&ws)
+	db.Select("id", "worker_no").Where("id IN ?", ids).Find(&ws)
 	no := map[uint]string{}
 	for _, w := range ws {
 		no[w.ID] = w.WorkerNo
@@ -791,7 +816,9 @@ func getSettlement(db *gorm.DB) gin.HandlerFunc {
 		fillPaymentNames(db, payments, item.WorkerName)
 		item.Payments = payments
 		fillSettlementDerived(&item, len(payments))
-		fillSettlementWorkerNo(db, []Settlement{item})
+		// 注意：fillSettlementWorkerNo 写的是切片元素，传 []Settlement{item} 只会改到副本上，
+		// 详情接口的工号会永远是空（v0.7.17 修复）。
+		item.WorkerNo = settlementWorkerNo(db, item.WorkerID)
 		response.Success(c, item)
 	}
 }

@@ -14,19 +14,19 @@
     </div>
 
     <!-- 工地上下文：切换后当日列表/合计只显示该工地的记录，新记工默认落在这里 -->
-    <div class="surface rounded-2xl p-2 sm:p-3">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="shrink-0 text-xs sm:text-sm text-muted-foreground">工地</span>
-        <SelectMenu v-model="projectFilter" :options="projectFilterOptions" class="!py-1.5 sm:!py-2 text-sm max-w-[60vw] sm:max-w-none" />
-        <span class="ml-auto min-w-0 truncate text-[11px] sm:text-xs text-muted-foreground">{{ projectHint }}</span>
+    <div class="surface rounded-xl sm:rounded-2xl p-1.5 sm:p-3">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="shrink-0 text-[11px] sm:text-sm text-muted-foreground">工地</span>
+        <SelectMenu v-model="projectFilter" :options="projectFilterOptions" class="!py-1 sm:!py-2 text-[13px] sm:text-sm max-w-[60vw] sm:max-w-none" />
+        <span class="ml-auto min-w-0 truncate text-[10px] sm:text-xs text-muted-foreground">{{ projectHint }}</span>
       </div>
     </div>
 
     <!-- 日期横滑条 -->
-    <div class="surface rounded-2xl p-2 sm:p-3 max-w-full">
-      <div class="flex items-center gap-1.5 sm:gap-2 min-w-0">
-        <button class="btn-ghost !px-2.5 !py-1.5 sm:!px-3 sm:!py-2 shrink-0" @click="shiftDays(-7)">‹</button>
-        <div class="flex-1 min-w-0 flex gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar" ref="dateStrip">
+    <div class="surface rounded-xl sm:rounded-2xl p-1.5 sm:p-3 max-w-full">
+      <div class="flex items-center gap-1 sm:gap-2 min-w-0">
+        <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 shrink-0" @click="shiftDays(-7)">‹</button>
+        <div class="flex-1 min-w-0 flex gap-1 sm:gap-2 overflow-x-auto no-scrollbar" ref="dateStrip">
           <button
             v-for="d in dateOptions"
             :key="d"
@@ -38,7 +38,7 @@
             <span class="text-base font-bold leading-tight">{{ d.slice(8) }}</span>
           </button>
         </div>
-        <button class="btn-ghost !px-2.5 !py-1.5 sm:!px-3 sm:!py-2 shrink-0" @click="shiftDays(7)">›</button>
+        <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 shrink-0" @click="shiftDays(7)">›</button>
         <input type="date" class="input-field !w-36 !py-1.5 !px-2 text-sm shrink-0 hidden sm:block" v-model="selectedDate" />
         <!-- 翻页翻远了、选中日已不在可见范围时给一条回程路。桌面放本行，手机放下方日期行，
              避免在 390 宽里再挤窄日期条。 -->
@@ -115,10 +115,10 @@
         </div>
 
         <!-- 手机：独立卡片，操作按钮内联在卡片内一行可见 -->
-        <div class="md:hidden p-2 space-y-1.5">
-          <div v-for="row in rows" :key="row.id" class="rounded-xl border border-border bg-surface/80 px-3 py-2.5 space-y-1.5">
-            <div class="flex items-center gap-2">
-              <div class="w-9 h-9 rounded-full flex items-center justify-center text-white text-sm font-bold shrink-0"
+        <div class="md:hidden p-1.5 space-y-1">
+          <div v-for="row in rows" :key="row.id" class="rounded-lg border border-border bg-surface/80 px-2.5 py-1.5 space-y-1">
+            <div class="flex items-center gap-1.5">
+              <div class="w-8 h-8 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0"
                    :class="row.record_count > 0 ? 'bg-brand-gradient' : 'bg-muted-foreground/40'">
                 {{ row.name.charAt(0) }}
               </div>
@@ -144,13 +144,13 @@
               </div>
               <span v-if="row.record_count > 0" class="shrink-0 text-sm font-bold tabular-nums text-foreground">{{ fmtMoney(row.amount_cents) }}</span>
             </div>
-            <div class="flex gap-1.5">
-              <button v-if="row.record_count > 0 || row.pending_count || row.rejected_count" class="btn-ghost flex-1 !px-2 !py-1.5 text-xs" @click="openEditor(row)">详情</button>
-              <button class="btn-ghost flex-1 !px-2 !py-1.5 text-xs whitespace-nowrap"
+            <div class="flex gap-1">
+              <button v-if="row.record_count > 0 || row.pending_count || row.rejected_count" class="btn-ghost flex-1 !px-2 !py-1 text-xs" @click="openEditor(row)">详情</button>
+              <button class="btn-ghost flex-1 !px-2 !py-1 text-xs whitespace-nowrap"
                       :disabled="isQuickPending(row.id)" @click="quickRecord(row)">
                 {{ isQuickPending(row.id) ? '记工中…' : '一键记工' }}
               </button>
-              <button class="btn-brand flex-1 !px-2 !py-1.5 text-xs whitespace-nowrap" @click="openEditor(row)">+ 记工</button>
+              <button class="btn-brand flex-1 !px-2 !py-1 text-xs whitespace-nowrap" @click="openEditor(row)">+ 记工</button>
             </div>
           </div>
         </div>
@@ -159,173 +159,249 @@
 
     <!-- 录入抽屉 -->
     <Modal v-model="editorOpen" :title="editingWorker ? `给 ${editingWorker.name} 记工 · ${selectedDate}` : ''">
-      <div class="space-y-3.5 sm:space-y-4">
+     <!-- 分组之间用分隔线 + 上内边距隔开：整块表单原来只有 10px 行距、无分隔，
+          看起来糊成一团。分组顺序：类型 → 日期与数量 → 计件 → 工地与单价 → 备注 → 更多选项。 -->
+      <!-- 每个分组是一张独立小卡片：浅底色 + 左侧色条 + 组标题，
+           组与组之间留明显间距，避免整块表单糊成一片。 -->
+      <div class="space-y-1.5 sm:space-y-4">
         <!-- 类型切换 -->
-        <div class="grid grid-cols-4 gap-1.5 sm:gap-2 sm:grid-cols-3">
-          <button v-for="t in types" :key="t.value" class="py-2 sm:py-2.5 rounded-xl text-xs sm:text-sm font-semibold border transition-all"
+        <div class="grid grid-cols-3 sm:grid-cols-6 gap-1 sm:gap-1.5 sm:gap-2">
+          <button v-for="t in types" :key="t.value"
+                  class="min-w-0 rounded-lg border px-1 py-1 text-[11px] sm:rounded-xl sm:py-2 sm:text-xs font-semibold transition-all"
                   :class="form.type === t.value ? 'bg-brand-gradient text-white border-transparent shadow-glow' : 'border-border text-muted-foreground hover:bg-muted'"
                   @click="form.type = t.value as any; onTypeChange()">
-            <div class="text-lg sm:text-xl leading-tight">{{ t.icon }}</div>{{ t.label }}
+            <div class="text-sm leading-tight sm:text-base">{{ t.icon }}</div>{{ t.label }}
           </button>
         </div>
 
-        <!-- 日期：可选任意一天。粉丝反馈「最上面的日期要能随便选」，这里在弹窗内直接给入口 -->
-        <div v-if="!multiDay || editingId">
-          <label class="text-sm font-medium text-foreground block mb-1.5">日期</label>
-          <input type="date" v-model="selectedDate" class="input-field" />
-        </div>
-
-        <!-- 月薪工提示：自动折算日薪 + 缺勤扣款口径（只有单价确实来自月薪折算时才提示） -->
-        <div v-if="isMonthlyWorker && form.type === 'day' && priceSource === 'monthly'" class="rounded-xl bg-brand-500/10 border border-brand-500/20 px-3 py-2 text-xs text-brand-700 dark:text-brand-300">
-          {{ editingWorker?.name }} 是月薪工（月薪 {{ fmtMoney(editingWorker?.monthly_wage_cents ?? 0) }}），单价已按当月天数自动折算日薪；缺勤一天不记工即扣一天折算日薪。
-        </div>
-
-        <!-- 数量 -->
-        <div v-if="form.type !== 'rest'">
-          <label class="text-sm font-medium text-foreground block mb-1.5">{{ quantityLabel }}</label>
-          <div class="flex items-center gap-2">
-            <button class="btn-ghost !px-3.5 !py-2.5 sm:!px-4 sm:!py-3 text-lg" @click="stepQuantity(-1)">−</button>
-            <input v-model="form.quantity" type="text" inputmode="decimal"
-                   class="input-field text-center text-lg font-bold tabular-nums" placeholder="0" />
-            <button class="btn-ghost !px-3.5 !py-2.5 sm:!px-4 sm:!py-3 text-lg" @click="stepQuantity(1)">＋</button>
+        <!-- 日期与数量并排，常见「简单记一笔」不必滚动；多天连记时日期交给月历。 -->
+        <div class="group-card">
+          <div class="group-title"><span class="group-dot bg-brand-500"></span>时间与数量</div>
+          <div class="space-y-1 sm:space-y-2">
+          <div class="grid grid-cols-2 gap-2 items-end">
+            <div v-if="!multiDay || editingId" :class="['rest', 'hour2day_split'].includes(form.type) ? 'col-span-2' : ''">
+              <label class="mb-0.5 block text-[11px] font-medium text-foreground sm:mb-1 sm:text-xs">日期</label>
+              <input type="date" v-model="selectedDate" class="input-field !py-1.5 !text-base sm:!py-2 sm:!text-sm" />
+            </div>
+            <div v-if="form.type === 'hour2day_split'" class="col-span-2">
+              <div class="grid grid-cols-2 gap-2">
+                <div>
+                  <label class="mb-0.5 block text-[11px] font-medium text-foreground sm:mb-1 sm:text-xs">正常工时</label>
+                  <input v-model="form.normal_hours" type="text" inputmode="decimal" class="input-field !py-1.5 text-base tabular-nums sm:!py-2" placeholder="如 8" @input="ruleTouched = true" />
+                </div>
+                <div>
+                  <label class="mb-0.5 block text-[11px] font-medium text-foreground sm:mb-1 sm:text-xs">加班工时</label>
+                  <input v-model="form.overtime_hours" type="text" inputmode="decimal" class="input-field !py-1.5 text-base tabular-nums sm:!py-2" placeholder="如 4，可填 0" @input="ruleTouched = true" />
+                </div>
+              </div>
+              <p class="mt-1 text-[10px] leading-snug text-brand-600 dark:text-brand-400">
+                正常 {{ splitDays.normalDays }} 天 + 加班 {{ splitDays.overtimeDays }} 天 = 合计 {{ splitDays.totalDays }} 天
+              </p>
+            </div>
+            <div v-else-if="form.type !== 'rest'" :class="multiDay && !editingId ? 'col-span-2' : ''">
+              <label class="mb-0.5 flex items-baseline justify-between gap-1 text-[11px] font-medium text-foreground sm:mb-1 sm:text-xs">
+                <span>{{ quantityLabel }}</span>
+                <span v-if="form.type === 'hour2day' && selectedShiftRule" class="truncate text-[10px] font-normal text-brand-600 dark:text-brand-400">
+                  = {{ convertedDays.toFixed(4).replace(/\.?0+$/, '') }} 天
+                </span>
+              </label>
+              <div class="flex items-center gap-1.5">
+                <button class="btn-ghost !px-2.5 !py-1.5 text-base sm:!px-3 sm:!py-2" @click="stepQuantity(-1)">−</button>
+                <input v-model="form.quantity" type="text" inputmode="decimal"
+                       class="input-field !py-1.5 text-center text-base font-bold tabular-nums sm:!py-2" placeholder="0" />
+                <button class="btn-ghost !px-2.5 !py-1.5 text-base sm:!px-3 sm:!py-2" @click="stepQuantity(1)">＋</button>
+              </div>
+            </div>
           </div>
-          <div v-if="form.type === 'day'" class="flex gap-2 mt-2">
-            <button class="btn-ghost flex-1 !py-1.5 text-xs" @click="form.quantity = '1'">整天</button>
-            <button class="btn-ghost flex-1 !py-1.5 text-xs" @click="form.quantity = '0.5'">半天</button>
-            <button class="btn-ghost flex-1 !py-1.5 text-xs" @click="form.quantity = '1.5'">一天半</button>
+          <div v-if="form.type === 'day'" class="grid grid-cols-3 gap-1.5">
+            <button class="btn-ghost !py-1 !text-[11px] leading-tight" @click="form.quantity = '1'">整天</button>
+            <button class="btn-ghost !py-1 !text-[11px] leading-tight" @click="form.quantity = '0.5'">半天</button>
+            <button class="btn-ghost !py-1 !text-[11px] leading-tight" @click="form.quantity = '1.5'">一天半</button>
+          </div>
+
+          <!-- 小时折天：班次属于「时间」概念，放在这一组；
+               选中后实时显示「工时 ÷ 基数 = 折合天数」，避免记完才发现算错。 -->
+          <div v-if="form.type === 'hour2day' || form.type === 'hour2day_split'" class="space-y-0.5">
+            <SelectMenu v-if="form.type === 'hour2day_split'" v-model="form.rule_id" :options="workRuleOptions" class="w-full" @change="applyShiftPrice" />
+            <SelectMenu v-else v-model="form.shift_rule_id" :options="shiftRuleOptions" class="w-full" @change="applyShiftPrice" />
+            <p v-if="shiftRules.length === 0" class="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+              还没有班次规则，请先到「班次规则」页添加（如白班 8 小时 = 1 天）。
+            </p>
+            <p v-else-if="form.type === 'hour2day_split' && selectedWorkRule" class="text-[10px] leading-tight text-muted-foreground">
+              正常 {{ (selectedWorkRule.params as any).hours_per_day }}h=1天 · 加班 {{ (selectedWorkRule.params as any).overtime_hours_per_day || (selectedWorkRule.params as any).hours_per_day }}h=1天 · {{ roundingLabel((selectedWorkRule.params as any).rounding_mode || 'ceil') }}
+            </p>
+            <p v-else-if="selectedShiftRule?.overtime_after_hours" class="text-[10px] leading-tight text-muted-foreground">
+              超 {{ selectedShiftRule.overtime_after_hours }} 小时算加班
+            </p>
+          </div>
           </div>
         </div>
 
-        <!-- 计件项目 -->
-        <div v-if="form.type === 'piece'">
-          <label class="text-sm font-medium text-foreground block mb-1.5">计件项目</label>
-          <SelectMenu v-model="form.piece_item_id" :options="pieceItemOptions" class="w-full" @change="applyDefaultPrice" />
+        <!-- 工地与单价：计件项目也归到这一组，都属于「这笔工怎么算钱」 -->
+        <div class="group-card">
+          <div class="group-title"><span class="group-dot bg-emerald-500"></span>工地与单价</div>
+          <div class="space-y-1.5 sm:space-y-2">
+          <!-- 计件项目 -->
+          <div v-if="form.type === 'piece'">
+            <label class="mb-0.5 block text-[11px] font-medium text-foreground sm:mb-1.5 sm:text-sm">计件项目</label>
+            <SelectMenu v-model="form.piece_item_id" :options="pieceItemOptions" class="w-full" @change="applyDefaultPrice" />
+          </div>
+
+
+          <!-- 工地与单价并排；员工/休息时工地独占一行。
+               两列都用 flex-col + 标签固定行高：SelectMenu 外层是 inline-block，
+               直接并排会多出一层行盒（54px vs 38px），控件顶部对不齐。
+               底部说明只在单价列有，用 mt-auto 让控件基线一致、说明挂在下方。 -->
+          <div class="grid grid-cols-2 gap-2 items-start">
+            <div class="flex min-w-0 flex-col" :class="form.type === 'rest' || isWorker ? 'col-span-2' : ''">
+              <label class="mb-0.5 block h-4 text-[11px] font-medium leading-4 text-foreground sm:mb-1 sm:h-[18px] sm:text-xs sm:leading-[18px]">工地（选填）</label>
+              <SelectMenu v-model="form.project_id" :options="projectOptions" class="w-full" @change="onProjectChange" />
+            </div>
+            <div v-if="form.type !== 'rest' && !isWorker" class="flex min-w-0 flex-col">
+              <label class="mb-0.5 block h-4 text-[11px] font-medium leading-4 text-foreground sm:mb-1 sm:h-[18px] sm:text-xs sm:leading-[18px]">单价（元）</label>
+              <input v-model="priceInput" type="text" inputmode="decimal" class="input-field !py-1.5 !text-base tabular-nums sm:!py-2 sm:!text-sm" placeholder="0.00" @input="priceTouched = true" />
+              <p v-if="priceSourceText" class="mt-0.5 text-[10px] leading-tight text-muted-foreground">{{ priceSourceText }}</p>
+            </div>
+          </div>
+          <p v-if="form.type !== 'rest' && isWorker" class="rounded-lg bg-muted px-2.5 py-1.5 text-[11px] leading-snug text-muted-foreground">
+            员工不能手动改单价，系统按工人档案或计件项目单价自动计算。
+          </p>
+
+          <!-- 月薪工提示：自动折算日薪 + 缺勤扣款口径 -->
+          <div v-if="isMonthlyWorker && form.type === 'day' && priceSource === 'monthly'"
+               class="rounded-lg bg-brand-500/10 border border-brand-500/20 px-2.5 py-1.5 text-[11px] leading-snug text-brand-700 dark:text-brand-300">
+            月薪 {{ fmtMoney(editingWorker?.monthly_wage_cents ?? 0) }}，单价已按当月天数折算日薪；缺勤一天不记工即扣一天折算日薪。
+          </div>
+          </div>
         </div>
 
-        <!-- 工地 -->
-        <div>
-          <label class="text-sm font-medium text-foreground block mb-1.5">工地（选填）</label>
-          <SelectMenu v-model="form.project_id" :options="projectOptions" class="w-full" @change="onProjectChange" />
+        <!-- 备注：原来藏在「更多选项」里，常用却要多点一次，改为常显。 -->
+        <div class="group-card">
+          <div class="group-title"><span class="group-dot bg-sky-500"></span>备注</div>
+          <label class="mb-0.5 block text-[11px] font-medium text-foreground sm:mb-1 sm:text-xs">备注（选填）</label>
+          <input v-model="form.note" type="text" class="input-field !py-1.5 !text-base sm:!py-2 sm:!text-sm" placeholder="如：加班、雨天停工半天" />
         </div>
 
-        <!-- 单价：按工地单价 / 工人单价自动带出，来源小字说明，可手动改；
-             员工不能改价，由服务端按档案/项目价计算，防止自行抬价 -->
-        <div v-if="form.type !== 'rest' && !isWorker">
-          <label class="text-sm font-medium text-foreground block mb-1.5">单价（元）</label>
-          <input v-model="priceInput" type="text" inputmode="decimal" class="input-field tabular-nums" placeholder="0.00" @input="priceTouched = true" />
-          <p v-if="priceSourceText" class="mt-1 text-xs text-muted-foreground">{{ priceSourceText }}</p>
-        </div>
-        <p v-else-if="form.type !== 'rest'" class="rounded-xl bg-muted px-3 py-2 text-xs text-muted-foreground">
-          员工记工不能手动改单价，系统按你的工人档案（日薪/时薪/月薪折算）或计件项目单价自动计算。
-        </p>
-
-        <!-- 补贴 / 扣款（仅老板与组长；员工提交的补贴由服务端强制清零，所以不给输入框）。
-             补贴是一行快捷 chip，只有「自定义」才展开金额与说明；扣款收在折叠区里，
-             两者都不把主表单拉长（手机端一屏要能看全数量、单价、补贴）。 -->
-        <div v-if="form.type !== 'rest' && !isWorker" class="rounded-xl border border-border bg-surface/60 dark:bg-surface/5 px-3 py-2.5 space-y-2">
-          <div class="flex items-center gap-1 sm:gap-1.5">
-            <span class="shrink-0 text-[11px] sm:text-xs font-semibold text-muted-foreground">补贴</span>
-            <button v-for="c in subsidyChips" :key="c.key" type="button"
-                    class="min-h-11 flex-1 min-w-0 rounded-lg px-1 sm:px-2 text-[11px] sm:text-xs font-semibold border transition-all"
-                    :class="subsidyPick === c.value ? 'bg-brand-gradient text-white border-transparent' : 'border-border text-muted-foreground hover:bg-muted'"
-                    @click="pickSubsidy(c.value)">
-              {{ c.label }}
+        <!-- 高级选项默认收起：常见「简单记一笔」一屏就能完成。
+             备注已移到上面常显，这里只剩补贴与扣款，按钮文字用品牌色提示可展开。 -->
+        <div class="group-card !space-y-1.5 sm:!py-3">
+          <div class="grid grid-cols-2 gap-2">
+            <button type="button"
+                    class="flex min-w-0 items-center justify-center gap-1 rounded-lg border border-border bg-surface/60 px-2 py-1.5 text-[11px] font-semibold text-brand-600 dark:text-brand-400 sm:rounded-xl sm:py-2"
+                    :class="editingId ? 'col-span-2' : ''"
+                    @click="moreOpen = !moreOpen">
+              <span>{{ moreOpen ? '▾' : '▸' }}</span>
+              <span class="truncate">更多选项（补贴/扣款）</span>
+            </button>
+            <button v-if="!editingId" type="button"
+                    class="flex min-w-0 items-center justify-center gap-1 rounded-lg border border-border bg-surface/60 px-2 py-1.5 text-[11px] font-semibold text-brand-600 dark:text-brand-400 sm:rounded-xl sm:py-2"
+                    @click="toggleMultiDayMode">
+              <span>{{ multiDay ? '▾' : '▸' }}</span>
+              <span class="truncate">多天连记</span>
             </button>
           </div>
-          <div v-if="subsidyPick === 'custom'" class="grid grid-cols-2 gap-2">
-            <div class="min-w-0">
-              <label class="mb-1 block text-[11px] text-muted-foreground">补贴金额（元）</label>
-              <input v-model="subsidyInput" type="text" inputmode="decimal"
-                     class="input-field !px-2.5 text-sm tabular-nums" placeholder="0.00" />
-            </div>
-            <div class="min-w-0">
-              <label class="mb-1 block text-[11px] text-muted-foreground">补贴说明（选填）</label>
-              <input v-model="form.subsidy_note" type="text" maxlength="40" class="input-field !px-2.5 text-sm" placeholder="如：饭补15+车补10" />
-            </div>
-          </div>
-          <p v-if="subsidyHintText" class="text-[11px] leading-snug text-muted-foreground">{{ subsidyHintText }}</p>
 
-          <button type="button" class="flex items-center gap-1 min-h-11 -my-1 text-xs font-semibold text-muted-foreground" @click="deductOpen = !deductOpen">
-            <span class="text-[10px]">{{ deductOpen ? '▾' : '▸' }}</span>
-            扣款（迟到 / 损坏 / 罚款）
-            <span v-if="deductCents > 0" class="badge bg-red-500/10 text-red-500 !px-1.5 !py-0 text-[10px]">-{{ fmtMoney(deductCents) }}</span>
-          </button>
-          <div v-if="deductOpen" class="grid grid-cols-2 gap-2">
-            <div class="min-w-0">
-              <label class="mb-1 block text-[11px] text-muted-foreground">扣款金额（元）</label>
-              <input v-model="deductInput" type="text" inputmode="decimal"
-                     class="input-field !px-2.5 text-sm tabular-nums" placeholder="0.00" />
-            </div>
-            <p class="self-center text-[11px] leading-snug text-muted-foreground">扣款大于工钱时保存会被拒绝，可改记借支或在结算里调整。</p>
-          </div>
-        </div>
+          <template v-if="moreOpen">
+            <!-- 补贴 / 扣款（仅老板与组长） -->
+            <div v-if="form.type !== 'rest' && !isWorker" class="rounded-xl border border-border bg-surface/60 dark:bg-surface/5 px-2.5 py-2 space-y-1.5">
+              <div class="flex items-center gap-1">
+                <span class="shrink-0 text-[11px] font-semibold text-muted-foreground">补贴</span>
+                <button v-for="c in subsidyChips" :key="c.key" type="button"
+                        class="min-h-9 flex-1 min-w-0 rounded-lg px-1 text-[11px] font-semibold border transition-all"
+                        :class="subsidyPick === c.value ? 'bg-brand-gradient text-white border-transparent' : 'border-border text-muted-foreground hover:bg-muted'"
+                        @click="pickSubsidy(c.value)">
+                  {{ c.label }}
+                </button>
+              </div>
+              <div v-if="subsidyPick === 'custom'" class="grid grid-cols-2 gap-2">
+                <div class="min-w-0">
+                  <label class="mb-1 block text-[11px] text-muted-foreground">补贴金额（元）</label>
+                  <input v-model="subsidyInput" type="text" inputmode="decimal"
+                         class="input-field !px-2.5 !py-2 text-sm tabular-nums" placeholder="0.00" />
+                </div>
+                <div class="min-w-0">
+                  <label class="mb-1 block text-[11px] text-muted-foreground">补贴说明（选填）</label>
+                  <input v-model="form.subsidy_note" type="text" maxlength="40" class="input-field !px-2.5 !py-2 text-sm" placeholder="如：饭补15+车补10" />
+                </div>
+              </div>
+              <p v-if="subsidyHintText" class="text-[11px] leading-snug text-muted-foreground">{{ subsidyHintText }}</p>
 
-        <!-- 备注 -->
-        <div>
-          <label class="text-sm font-medium text-foreground block mb-1.5">备注（选填）</label>
-          <input v-model="form.note" type="text" class="input-field" placeholder="如：加班、雨天停工半天" />
+              <button type="button" class="flex min-h-9 items-center gap-1 text-xs font-semibold text-muted-foreground" @click="deductOpen = !deductOpen">
+                <span class="text-[10px]">{{ deductOpen ? '▾' : '▸' }}</span>
+                扣款（迟到 / 损坏 / 罚款）
+                <span v-if="deductCents > 0" class="badge bg-red-500/10 text-red-500 !px-1.5 !py-0 text-[10px]">-{{ fmtMoney(deductCents) }}</span>
+              </button>
+              <div v-if="deductOpen" class="grid grid-cols-2 gap-2">
+                <div class="min-w-0">
+                  <label class="mb-1 block text-[11px] text-muted-foreground">扣款金额（元）</label>
+                  <input v-model="deductInput" type="text" inputmode="decimal"
+                         class="input-field !px-2.5 !py-2 text-sm tabular-nums" placeholder="0.00" />
+                </div>
+                <p class="self-center text-[11px] leading-snug text-muted-foreground">扣款大于工钱时保存会被拒绝，可改记借支或在结算里调整。</p>
+              </div>
+            </div>
+
+          </template>
         </div>
 
         <!-- 多天连记：月历多选（按月翻页、标出当天已有记工，跨月也能连选） -->
-        <div v-if="!editingId">
-          <button class="text-sm text-brand-600 dark:text-brand-400 font-semibold" @click="toggleMultiDayMode">
-            {{ multiDay ? '▾' : '▸' }} 多天连记（同样的工连记多天）
+        <div v-if="!editingId && multiDay" class="mt-2">
+          <MonthMultiPicker v-model="multiDays" :worker-id="editingWorker?.id ?? null" />
+        </div>
+
+        <!-- 金额预览压缩成一行合计 + 一行小字拆解，避免把弹窗拉长。 -->
+        <div class="rounded-lg bg-muted px-3 py-0.5 sm:rounded-xl sm:py-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-muted-foreground sm:text-xs">
+              {{ form.type === 'rest' ? '休息不计工资' : previewDays > 1 ? `共 ${previewDays} 天合计` : '本次应得' }}
+            </span>
+            <span class="text-base font-extrabold text-brand-600 dark:text-brand-400 font-display tabular-nums sm:text-lg">
+              {{ fmtMoney(form.type === 'rest' ? 0 : previewTotalCents) }}
+            </span>
+          </div>
+          <div v-if="form.type !== 'rest' && (previewSubsidyCents > 0 || previewDeductCents > 0)"
+               class="mt-0.5 text-[10px] leading-tight text-muted-foreground">
+            工钱 {{ fmtMoney(previewWageCents) }}
+            <span v-if="previewSubsidyCents > 0" class="text-emerald-600 dark:text-emerald-400"> + 补贴 {{ fmtMoney(previewSubsidyCents) }}</span>
+            <span v-if="previewDeductCents > 0" class="text-red-500"> - 扣款 {{ fmtMoney(previewDeductCents) }}</span>
+          </div>
+        </div>
+
+        <div class="flex gap-1.5 sm:gap-2 sm:pt-1">
+          <button v-if="editingId" class="btn-ghost flex-1 !px-2 !text-[13px] !text-red-500 sm:!px-4 sm:!text-sm" @click="askDeleteRecord(editingId)">删除</button>
+          <button class="btn-ghost flex-1 !px-2 !text-[13px] whitespace-nowrap sm:!px-4 sm:!text-sm" @click="editorOpen = false">取消</button>
+          <button v-if="!editingId" class="btn-ghost flex-1 !px-2 !text-[13px] whitespace-nowrap sm:!px-4 sm:!text-sm" :disabled="saving" @click="saveRecord(true)">
+            <span class="sm:hidden">再记一笔</span>
+            <span class="hidden sm:inline">确认并再记一笔</span>
           </button>
-          <div v-if="multiDay" class="mt-2">
-            <MonthMultiPicker v-model="multiDays" :worker-id="editingWorker?.id ?? null" />
-          </div>
+          <button class="btn-brand flex-1 !px-2 !text-[13px] whitespace-nowrap sm:!px-4 sm:!text-sm" :disabled="saving" @click="saveRecord(false)">{{ editingId ? '保存修改' : '确认记工' }}</button>
         </div>
 
-        <!-- 金额预览：工钱 + 补贴 − 扣款 = 合计。数字全用「分」做整数加减，
-             工钱优先取后端算好的 wage_cents，取不到才退化成一次乘法。 -->
-        <div class="rounded-xl sm:rounded-2xl bg-muted p-3 sm:p-4 space-y-1">
-          <template v-if="form.type === 'rest'">
-            <div class="flex items-center justify-between">
-              <span class="text-sm text-muted-foreground">休息不计工资</span>
-              <span class="text-xl sm:text-2xl font-extrabold text-muted-foreground font-display tabular-nums">{{ fmtMoney(0) }}</span>
-            </div>
-          </template>
-          <template v-else>
-            <div class="flex items-center justify-between gap-2 text-sm">
-              <span class="text-muted-foreground">工钱<span v-if="previewDays > 1" class="text-[11px]"> × {{ previewDays }} 天</span></span>
-              <span class="tabular-nums text-foreground">{{ fmtMoney(previewWageCents) }}</span>
-            </div>
-            <div v-if="previewSubsidyCents > 0" class="flex items-center justify-between gap-2 text-sm">
-              <span class="text-muted-foreground">补贴<span v-if="form.subsidy_note" class="text-[11px]">· {{ form.subsidy_note }}</span></span>
-              <span class="tabular-nums text-emerald-600 dark:text-emerald-400">+{{ fmtMoney(previewSubsidyCents) }}</span>
-            </div>
-            <div v-if="previewDeductCents > 0" class="flex items-center justify-between gap-2 text-sm">
-              <span class="text-muted-foreground">扣款</span>
-              <span class="tabular-nums text-red-500">-{{ fmtMoney(previewDeductCents) }}</span>
-            </div>
-            <div class="flex items-center justify-between gap-2 border-t border-border/60 pt-1.5">
-              <span class="text-sm text-muted-foreground">{{ previewDays > 1 ? `共 ${previewDays} 天合计` : isMonthlyWorker && form.type === 'day' && priceSource === 'monthly' ? '本次工资（月薪折算）' : '本次应得' }}</span>
-              <span class="text-xl sm:text-2xl font-extrabold text-brand-600 dark:text-brand-400 font-display tabular-nums">{{ fmtMoney(previewTotalCents) }}</span>
-            </div>
-          </template>
-        </div>
-
-        <div class="flex gap-2 pt-0.5 sm:pt-1">
-          <button v-if="editingId" class="btn-ghost flex-1 !text-red-500" @click="askDeleteRecord(editingId)">删除</button>
-          <button class="btn-ghost flex-1" @click="editorOpen = false">取消</button>
-          <button v-if="!editingId" class="btn-ghost flex-1" :disabled="saving" @click="saveRecord(true)">确认并再记一笔</button>
-          <button class="btn-brand flex-1" :disabled="saving" @click="saveRecord(false)">{{ editingId ? '保存修改' : '确认记工' }}</button>
-        </div>
-
-        <!-- 当日已有记录 -->
-        <div v-if="editingWorker && editingWorker.records.length > 0" class="pt-2 border-t border-border">
-          <div class="text-xs font-bold text-muted-foreground uppercase tracking-widest mb-2">
-            已审核 {{ editingWorker.record_count }} 笔 · 合计 {{ fmtMoney(editingWorker.amount_cents) }}
-            <span v-if="editingWorker.pending_count" class="text-amber-600 dark:text-amber-300"> · 待审 {{ editingWorker.pending_count }} 笔 {{ fmtMoney(editingWorker.pending_amount_cents) }}</span>
-            · {{ isWorker ? '待审记录可改可删' : '点记录可改，点右侧🗑可删' }}
-          </div>
-          <div class="divide-y divide-border">
-            <div v-for="r in editingWorker.records" :key="r.id" class="w-full flex items-center justify-between py-1.5 text-left cursor-pointer" @click="editRecord(r)">
+        <!-- 当日已有记录：默认收起，只留一行摘要，避免把弹窗撑到需要滚动。 -->
+        <div v-if="editingWorker && editingWorker.records.length > 0" class="border-t border-border pt-1.5 sm:pt-2">
+          <button type="button" class="flex w-full items-center justify-between gap-2 text-left"
+                  :aria-expanded="recordsOpen"
+                  @click="recordsOpen = !recordsOpen">
+            <span class="min-w-0 truncate text-[11px] font-semibold text-muted-foreground sm:text-xs">
+              当日已有 {{ editingWorker.records.length }} 笔 · {{ fmtMoney(editingWorker.amount_cents) }}
+              <span v-if="editingWorker.pending_count" class="text-amber-600 dark:text-amber-300"> · 待审 {{ editingWorker.pending_count }}</span>
+            </span>
+            <span class="shrink-0 text-[11px] font-semibold text-brand-600 dark:text-brand-400">
+              {{ recordsOpen ? '收起' : '查看/修改' }}
+            </span>
+          </button>
+          <div v-if="recordsOpen" class="mt-1.5 divide-y divide-border">
+            <div v-for="r in editingWorker.records" :key="r.id" role="button" tabindex="0"
+                 class="w-full flex items-center justify-between py-1.5 text-left cursor-pointer rounded-lg focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand-500/30"
+                 :aria-label="`${TYPE_LABELS[r.type]} ${recordQuantityLabel(r)}，编辑这条记录`"
+                 @click="editRecord(r)"
+                 @keydown.enter.prevent="editRecord(r)"
+                 @keydown.space.prevent="editRecord(r)">
               <span class="text-sm text-foreground min-w-0">
                 <span class="badge bg-muted text-muted-foreground mr-1.5">{{ TYPE_LABELS[r.type] }}</span>
                 <span v-if="r.status === 'pending'" class="badge bg-amber-400/15 text-amber-600 dark:text-amber-300 mr-1.5">待审</span>
                 <span v-else-if="r.status === 'rejected'" class="badge bg-red-500/10 text-red-500 mr-1.5">驳回</span>
-                {{ r.quantity }}{{ r.type === 'day' ? ' 天' : r.type === 'hour' ? ' 时' : ' 件' }}
+                {{ recordQuantityLabel(r) }}
                 <span v-if="r.piece_name" class="text-muted-foreground">· {{ r.piece_name }}</span>
                 <span v-if="(r.subsidy_cents ?? 0) > 0" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-400 !px-1.5 !py-0 text-[10px] mr-1.5" :title="r.subsidy_note || ''">含补贴 {{ fmtMoney(r.subsidy_cents) }}</span>
                 <span v-if="(r.deduct_cents ?? 0) > 0" class="badge bg-red-500/10 text-red-500 !px-1.5 !py-0 text-[10px] mr-1.5">含扣款 {{ fmtMoney(r.deduct_cents) }}</span>
@@ -361,8 +437,8 @@ import Toast from '../components/Toast.vue'
 import MonthMultiPicker from '../components/MonthMultiPicker.vue'
 import {
   recordsByDate, createRecord, updateRecord, deleteRecord, getEffectivePrice, getAttendance,
-  listWorkers, listProjects, listPieceItems,
-  type DayWorkerRow, type WorkRecord, type Project, type PieceItem,
+  listWorkers, listProjects, listPieceItems, listShiftRules,
+  type DayWorkerRow, type WorkRecord, type RecordInput, type Project, type PieceItem, type ShiftRule,
   type EffectivePrice, type PriceSource, type SubsidySource,
   MAX_SUBSIDY_CENTS,
 } from '../api/worklog'
@@ -372,6 +448,8 @@ import {
   type ProjectFilter,
 } from '../utils/project-filter'
 import { useWorklogStore } from '../stores/worklog'
+import { computeSplitDays, roundingLabel } from '../utils/hour2day'
+import { listRules, type BusinessRule } from '../api/rules'
 
 const store = useWorklogStore()
 const route = useRoute()
@@ -400,6 +478,21 @@ const projectOptions = computed(() => [
   { value: '', label: '不选' },
   ...projects.value.map(p => ({ value: p.id as number, label: p.name })),
 ])
+// 班次选项：标签直接写清「多少小时算一天」，选的时候不用再查配置。
+const shiftRuleOptions = computed(() => [
+  { value: '', label: '请选择班次' },
+  ...shiftRules.value.map(r => ({
+    value: r.id as number,
+    label: `${r.name}（正常 ${r.hours_per_day}h=1天${r.overtime_hours_per_day ? ` / 加班 ${r.overtime_hours_per_day}h=1天` : ''} / ${roundingLabel(r.rounding_mode || 'ceil')}）`,
+  })),
+])
+const workRuleOptions = computed(() => [
+  { value: '', label: '请选择工时规则' },
+  ...workRules.value.map(r => ({ value: r.id, label: `${r.name}（${r.scope_type} / 优先级 ${r.priority} / ${roundingLabel((r.params as any).rounding_mode || 'ceil')}）` })),
+  ...(editingRuleFallback.value && !workRules.value.some(r => r.id === editingRuleFallback.value?.id)
+    ? [{ value: editingRuleFallback.value.id, label: `${editingRuleFallback.value.name}（历史记录快照）` }]
+    : []),
+])
 // 工地上下文切换器的选项
 const projectFilterOptions = computed(() => [
   { value: '', label: '全部工地' },
@@ -423,6 +516,7 @@ const selectedDate = ref(queryDate() || todayStr())
 const editorOpen = ref(false)
 const editingWorker = ref<DayWorkerRow | null>(null)
 const editingId = ref<number | null>(null)
+const editingUpdatedAt = ref<string | null>(null)
 const saving = ref(false)
 const toastMsg = ref('')
 const toastType = ref<'success' | 'error'>('success')
@@ -432,21 +526,31 @@ const deleteConfirmOpen = ref(false)
 const deleteTargetId = ref<number | null>(null)
 
 const types = [
-  { value: 'day', label: '点工（天）', icon: '📅' },
-  { value: 'hour', label: '点时（小时）', icon: '⏱️' },
+  { value: 'day', label: '点工', icon: '📅' },
+  { value: 'hour', label: '点时', icon: '⏱️' },
+  { value: 'hour2day', label: '折天', icon: '🕗' },
+  { value: 'hour2day_split', label: '工时', icon: '🧮' },
   { value: 'piece', label: '计件', icon: '📦' },
   { value: 'rest', label: '休息', icon: '🛌' },
 ]
 
 const form = ref({
-  type: 'day' as 'day' | 'hour' | 'piece' | 'rest',
+  type: 'day' as 'day' | 'hour' | 'hour2day' | 'hour2day_split' | 'piece' | 'rest',
   quantity: '1',
+  normal_hours: '',
+  overtime_hours: '0',
+  rule_id: '' as number | '',
   project_id: '' as number | '',
   piece_item_id: '' as number | '',
+  shift_rule_id: '' as number | '',
   note: '',
   subsidy_note: '',
 })
 const priceInput = ref('')
+// 班次规则（小时折天用）：进入记工页时拉一次，弹窗里选班次。
+const shiftRules = ref<ShiftRule[]>([])
+const workRules = ref<BusinessRule[]>([])
+const editingRuleFallback = ref<BusinessRule | null>(null)
 // 单价来源：project_worker 工地单独价 / project 工地默认价 / monthly 月薪折算 /
 // worker 工人日薪时薪 / none 未设置；record = 编辑已有记录时保留的原记录单价。
 const priceSource = ref<PriceSource | 'record'>('none')
@@ -469,7 +573,8 @@ const subsidyTouched = ref(false)
 const defaultSubsidyCents = ref(0)
 const subsidySource = ref<SubsidySource>('none')
 // 编辑已有记录时后端算好的纯工钱：数量与单价没改过就直接用它，不再前端乘算
-const wageSnapshot = ref<{ qty: number; priceCents: number; wageCents: number } | null>(null)
+const wageSnapshot = ref<{ qty: number; priceCents: number; wageCents: number; ruleKey?: string } | null>(null)
+const ruleTouched = ref(false)
 
 const subsidyChips = computed(() => [
   { key: 'none', value: 'none' as const, label: '无' },
@@ -558,6 +663,10 @@ const subsidyHintText = computed(() => {
 
 const multiDay = ref(false)
 const multiDays = ref<string[]>([])
+// 高级选项默认收起，常见记一笔保持一屏；需要补贴/扣款/备注时再展开。
+const moreOpen = ref(false)
+// 当日已有记录列表默认收起（弹窗一屏优先），点摘要行展开。
+const recordsOpen = ref(false)
 
 // 打开多天连记时把当前日期预选上，少点一次；关闭时清空，避免残留影响单日记工。
 function toggleMultiDayMode() {
@@ -595,7 +704,13 @@ function dayLabel(d: string) {
   return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()]
 }
 
-const quantityLabel = computed(() => form.value.type === 'day' ? '天数（0.5 步进）' : form.value.type === 'hour' ? '小时数（0.25 步进）' : '件数')
+const quantityLabel = computed(() => {
+  if (form.value.type === 'day') return '天数（0.5 步进）'
+  if (form.value.type === 'hour') return '小时数（0.25 步进）'
+  if (form.value.type === 'hour2day') return '工时（小时）'
+  if (form.value.type === 'hour2day_split') return '正常工时'
+  return '件数'
+})
 
 const stepSize = computed(() => (form.value.type === 'day' ? 0.5 : form.value.type === 'hour' ? 0.25 : 1))
 
@@ -606,10 +721,24 @@ function stepQuantity(dir: number) {
 }
 
 function onTypeChange() {
+  wageSnapshot.value = null
+  ruleTouched.value = true
   // 切点工/点时后按当前工地重新带价（工地单独价/默认价优先），失败回退本地默认算法
   applyEffectivePrice(true)
   if (form.value.type === 'rest') form.value.quantity = '0'
   else if (form.value.type === 'piece' && form.value.quantity === '1') form.value.quantity = '100'
+  else if (form.value.type === 'hour2day' || form.value.type === 'hour2day_split') {
+    if (form.value.type === 'hour2day_split') {
+      if (!form.value.rule_id && workRules.value.length > 0) form.value.rule_id = workRules.value[0].id
+      const base = parseFloat((selectedWorkRule.value?.params as any)?.hours_per_day || '') || 0
+      if (base > 0 && (!form.value.normal_hours || form.value.normal_hours === '1')) form.value.normal_hours = String(base)
+      if (!form.value.overtime_hours) form.value.overtime_hours = '0'
+    } else {
+      if (!form.value.shift_rule_id && shiftRules.value.length > 0) form.value.shift_rule_id = shiftRules.value[0].id
+      const base = parseFloat(selectedShiftRule.value?.hours_per_day || '') || 0
+      if (base > 0 && (form.value.quantity === '1' || form.value.quantity === '100')) form.value.quantity = String(base)
+    }
+  }
 }
 
 function onProjectChange() {
@@ -617,10 +746,17 @@ function onProjectChange() {
 }
 
 // 本地默认价（接口不可用时的回退）：月薪折算日薪 / 工人日薪 / 时薪 / 计件项目单价。
+// 选班次后按日单价带价：小时折天用日薪口径，不换算时薪。
+async function applyShiftPrice() {
+  ruleTouched.value = true
+  await applyDefaultPrice()
+}
+
 function applyDefaultPrice() {
   if (!editingWorker.value) return
   const w = editingWorker.value
-  if (form.value.type === 'day') {
+  // 小时折天按日薪口径：与点工同一套带价逻辑（月薪折算 > 工人日薪）。
+  if (form.value.type === 'day' || form.value.type === 'hour2day' || form.value.type === 'hour2day_split') {
     // 月薪工：按记工日期所在月的天数折算日薪（缺勤不记工即自然扣款）
     if (w.monthly_wage_cents && w.monthly_wage_cents > 0) {
       priceInput.value = (monthlyDailyCents(w.monthly_wage_cents, selectedDate.value) / 100).toFixed(2)
@@ -682,7 +818,9 @@ async function applyEffectivePrice(force = false) {
     subsidySource.value = defaultSubsidyCents.value > 0 ? (p.subsidy_source ?? 'none') : 'none'
     syncSubsidyPick()
     if (!force && priceTouched.value) return
-    if (form.value.type === 'day') {
+    // 小时折天按**日薪**取价：它的单价语义就是「一天的工钱」，
+    // 不能落到下面的时薪分支，否则 300 元日薪会变成 38 元时薪。
+    if (form.value.type === 'day' || form.value.type === 'hour2day' || form.value.type === 'hour2day_split') {
       if (p.daily_wage_cents > 0) {
         priceInput.value = (p.daily_wage_cents / 100).toFixed(2)
         priceSource.value = p.daily_source
@@ -721,7 +859,8 @@ const priceSourceText = computed(() => {
     case 'project_worker': return '工地单价（该工人）'
     case 'project': return '工地默认单价'
     case 'monthly': return '工人月薪折算'
-    case 'worker': return form.value.type === 'day' ? '工人日薪' : '工人时薪'
+    // 小时折天用的也是日薪口径，提示不能写成「工人时薪」否则会让人以为算错。
+    case 'worker': return form.value.type === 'hour' ? '工人时薪' : '工人日薪'
     default: return ''
   }
 })
@@ -741,11 +880,57 @@ const isMonthlyWorker = computed(() => !!editingWorker.value?.monthly_wage_cents
 
 // 单笔纯工钱（分）：优先用后端算好的 wage_cents（编辑且数量/单价都没改时），
 // 否则退化成「数量 × 单价」一次乘法——不再逐日累加，避免浮点累积误差。
+// 小时折天：当前选中班次的折算基数（小时/天）。
+const selectedShiftRule = computed(() => {
+  const id = form.value.shift_rule_id
+  if (!id) return null
+  return shiftRules.value.find(r => r.id === id) || null
+})
+const selectedWorkRule = computed(() => {
+  const id = form.value.rule_id
+  if (!id) return null
+  return workRules.value.find(r => r.id === id) || (editingRuleFallback.value?.id === id ? editingRuleFallback.value : null)
+})
+
+// 折合天数 = 工时 ÷ 折算基数（界面展示保留 4 位，金额计算用未截断的值）。
+const convertedDays = computed(() => {
+  if (form.value.type !== 'hour2day') return 0
+  const hours = parseFloat(form.value.quantity) || 0
+  const base = parseFloat(selectedShiftRule.value?.hours_per_day || '') || 0
+  if (base <= 0 || hours <= 0) return 0
+  return hours / base
+})
+
+const splitDays = computed(() => {
+  if (form.value.type !== 'hour2day_split') return { normalDays: 0, overtimeDays: 0, totalDays: 0 }
+  const params = selectedWorkRule.value?.params as any
+  const normalBase = params?.hours_per_day || '0'
+  const overtimeBase = params?.overtime_hours_per_day || normalBase
+  return computeSplitDays(form.value.normal_hours, form.value.overtime_hours, normalBase, overtimeBase, params?.rounding_mode || 'ceil')
+})
+
+const currentRuleKey = computed(() => {
+  if (form.value.type !== 'hour2day_split') return ''
+  const params = selectedWorkRule.value?.params as any
+  return [form.value.rule_id, params?.hours_per_day, params?.overtime_hours_per_day || params?.hours_per_day, params?.rounding_mode || 'ceil'].join(':')
+})
+
 const wageOneCents = computed(() => {
-  const q = parseFloat(form.value.quantity) || 0
+  const q = form.value.type === 'hour2day_split'
+    ? (parseFloat(form.value.normal_hours) || 0) + (parseFloat(form.value.overtime_hours) || 0)
+    : parseFloat(form.value.quantity) || 0
   const price = Math.round((parseFloat(priceInput.value) || 0) * 100)
   const snap = wageSnapshot.value
-  if (snap && Math.abs(snap.qty - q) < 1e-9 && snap.priceCents === price) return snap.wageCents
+  if (snap && Math.abs(snap.qty - q) < 1e-9 && snap.priceCents === price && (form.value.type !== 'hour2day_split' || !ruleTouched.value)) return snap.wageCents
+  // 小时折天按「折合天数 × 日单价」，不按工时 × 单价。
+  if (form.value.type === 'hour2day') {
+    const days = convertedDays.value
+    if (days <= 0) return 0
+    return Math.round(days * price)
+  }
+  if (form.value.type === 'hour2day_split') {
+    return splitDays.value.totalDays * price
+  }
   return Math.round(q * price)
 })
 
@@ -849,16 +1034,34 @@ function shiftDays(delta: number) {
   dateOptions.value = dateOptions.value.map(d => addDays(d, delta))
 }
 
+watch([selectedDate, () => form.value.project_id], () => {
+  if (editorOpen.value && form.value.type === 'hour2day_split') void loadWorkRules()
+})
+
+async function loadWorkRules() {
+  try {
+    const projectId = resolveRecordProjectId()
+    const res = await listRules({ rule_type: 'shift_conversion', enabled: true, date: selectedDate.value, project_id: projectId ?? undefined, worker_id: editingWorker.value?.id })
+    if (res.data?.code === 0) workRules.value = res.data.data?.rules || []
+  } catch {}
+}
+
 function openEditor(row: DayWorkerRow) {
   editingWorker.value = row
+  editingRuleFallback.value = null
+  void loadWorkRules()
   editingId.value = null
+  editingUpdatedAt.value = null
   // 工地默认当前上下文；全部工地时用上次记过的工地，没有则留空
-  form.value = { type: 'day', quantity: '1', project_id: resolveRecordProjectId() ?? '', piece_item_id: '', note: '', subsidy_note: '' }
+  form.value = { type: 'day', quantity: '1', normal_hours: '', overtime_hours: '0', rule_id: '', project_id: resolveRecordProjectId() ?? '', piece_item_id: '', shift_rule_id: '', note: '', subsidy_note: '' }
+  ruleTouched.value = false
   priceInput.value = ''
   priceSource.value = 'none'
   priceTouched.value = false
   multiDay.value = false
   multiDays.value = []
+  moreOpen.value = false
+  recordsOpen.value = false
   resetSubsidyState()
   // 按当前工地自动带价（工地单独价/默认价优先，失败回退工人日薪/月薪折算）
   applyEffectivePrice()
@@ -920,17 +1123,47 @@ function canDeleteRecord(r: WorkRecord): boolean {
   return !isWorker.value || r.status === 'pending' || r.status === 'rejected'
 }
 
+// 编辑旧记录时，只有「工钱为 0、合计为正、且没有补贴/扣款」才把合计当作工钱兜底。
+// 0 工钱 + 补贴/扣款是合法新记录，不能把含补贴/扣款的金额误显示成纯工钱。
+function recordQuantityLabel(r: WorkRecord): string {
+  if (r.type === 'hour2day_split') return `正常${r.normal_hours || 0}h+加班${r.overtime_hours || 0}h=${r.total_days || 0}天`
+  if (r.type === 'hour2day') return `${r.quantity} 小时`
+  return `${r.quantity}${r.type === 'day' ? ' 天' : r.type === 'hour' ? ' 时' : ' 件'}`
+}
+
+function recordWageCents(r: Pick<WorkRecord, 'wage_cents' | 'amount_cents' | 'subsidy_cents' | 'deduct_cents'>): number {
+  const wage = r.wage_cents ?? 0
+  if (r.wage_cents === 0 && (r.amount_cents ?? 0) > 0 && (r.subsidy_cents ?? 0) === 0 && (r.deduct_cents ?? 0) === 0) {
+    return r.amount_cents ?? 0
+  }
+  return wage
+}
+
 function editRecord(r: WorkRecord) {
   if (!canEditRecord(r)) {
     toast('该记工已审核，不能修改；请联系班组长', 'error')
     return
   }
   editingId.value = r.id!
+  editingUpdatedAt.value = r.updated_at || null
+  if (r.type === 'hour2day_split' && (r.rule_id || r.shift_rule_id)) {
+    editingRuleFallback.value = {
+      id: r.rule_id ?? -r.shift_rule_id!, rule_type: 'shift_conversion', name: r.shift_rule_name || '历史工时规则', scope_type: 'global', scope_id: null, team_id: null,
+      params: { hours_per_day: Number(r.normal_hours_per_day || 0), overtime_hours_per_day: r.overtime_hours_per_day ? Number(r.overtime_hours_per_day) : null, rounding_mode: r.rounding_mode || 'ceil' } as any,
+      priority: 0, effective_from: '', effective_to: '', enabled: false, version: r.rule_version || 1, source_shift_rule_id: r.shift_rule_id || null, created_at: '', updated_at: '',
+    }
+  } else {
+    editingRuleFallback.value = null
+  }
   form.value = {
     type: r.type as any,
-    quantity: r.quantity,
+    quantity: r.type === 'hour2day_split' ? '' : r.quantity,
+    normal_hours: r.normal_hours || '0',
+    overtime_hours: r.overtime_hours || '0',
+    rule_id: r.rule_id ?? (r.shift_rule_id ? -r.shift_rule_id : ''),
     project_id: r.project_id ?? '',
     piece_item_id: r.piece_item_id ?? '',
+    shift_rule_id: r.shift_rule_id ?? '',
     note: r.note || '',
     subsidy_note: r.subsidy_note || '',
   }
@@ -949,10 +1182,12 @@ function editRecord(r: WorkRecord) {
   const ded = r.deduct_cents ?? 0
   if (ded > 0) deductInput.value = (ded / 100).toFixed(2)
   subsidyTouched.value = true
+  ruleTouched.value = false
   wageSnapshot.value = {
     qty: parseFloat(r.quantity) || 0,
     priceCents: r.unit_price_cents,
-    wageCents: r.wage_cents ?? r.amount_cents ?? 0,
+    wageCents: recordWageCents(r),
+    ruleKey: r.type === 'hour2day_split' ? [r.shift_rule_id, r.normal_hours_per_day, r.overtime_hours_per_day, r.rounding_mode].join(':') : undefined,
   }
 }
 
@@ -998,8 +1233,17 @@ function confirmDupSave() {
 async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
   if (!editingWorker.value) return
   const isRest = form.value.type === 'rest'
+  const isSplit = form.value.type === 'hour2day_split'
   const priceCents = isRest ? 0 : Math.round((parseFloat(priceInput.value) || 0) * 100)
-  if (!isRest && (!form.value.quantity || parseFloat(form.value.quantity) <= 0)) return toast('请填写数量', 'error')
+  if (isSplit) {
+    if (!form.value.rule_id) return toast('请选择工时规则', 'error')
+    const normal = Number(form.value.normal_hours)
+    const overtime = Number(form.value.overtime_hours || 0)
+    if (!Number.isFinite(normal) || !Number.isFinite(overtime) || normal < 0 || overtime < 0 || normal + overtime <= 0) return toast('请填写正确的正常工时和加班工时', 'error')
+    if (splitDays.value.totalDays <= 0) return toast('当前工时不足一个计工单位，请调整工时或取整方式', 'error')
+  } else if (!isRest && (!form.value.quantity || parseFloat(form.value.quantity) <= 0)) {
+    return toast('请填写数量', 'error')
+  }
   if (!isRest && isWorker.value && priceCents <= 0) {
     return toast('你的工人档案还没有设置单价，请联系班组长设置日薪/时薪', 'error')
   }
@@ -1024,7 +1268,7 @@ async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
     ? multiDays.value
     : [selectedDate.value]
   // 新记工前查一次重；编辑已有记录不查（改的是同一条）。
-  if (!skipDupCheck && !editingId.value && editingWorker.value?.id) {
+  if (!skipDupCheck && !editingId.value && !isSplit && editingWorker.value?.id) {
     const dup = await findExistingDates(editingWorker.value.id, targetDates)
     if (dup.length) {
       dupDates.value = dup
@@ -1037,17 +1281,27 @@ async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
   const dates = targetDates
   let ok = 0
   let pendingSaved = 0
+  const savedDates: string[] = []
   try {
     for (const d of dates) {
-      const payload: WorkRecord = {
+      const payload: RecordInput = {
         worker_id: editingWorker.value.id!,
         date: d,
         type: form.value.type,
-        quantity: isRest ? '0' : form.value.quantity,
         unit_price_cents: priceCents,
         project_id: form.value.project_id === '' ? null : Number(form.value.project_id),
         piece_item_id: form.value.piece_item_id === '' ? null : Number(form.value.piece_item_id),
         note: form.value.note,
+        expected_updated_at: editingId.value ? editingUpdatedAt.value || undefined : undefined,
+      }
+      if (isSplit) {
+        payload.normal_hours = form.value.normal_hours
+        payload.overtime_hours = form.value.overtime_hours || '0'
+        if (editingId.value && Number(form.value.rule_id) < 0) payload.shift_rule_id = -Number(form.value.rule_id)
+        else payload.rule_id = Number(form.value.rule_id)
+      } else {
+        payload.quantity = isRest ? '0' : form.value.quantity
+        payload.shift_rule_id = form.value.type === 'hour2day' && form.value.shift_rule_id !== '' ? Number(form.value.shift_rule_id) : null
       }
       // 补贴/扣款：员工不传（服务端也会强制清零）；老板/组长没动过补贴时同样不传，
       // 让服务端按「工地单独 > 工地默认 > 工人档案」带出，前端不重复实现这条链。
@@ -1058,10 +1312,12 @@ async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
       }
       if (editingId.value) {
         await updateRecord(editingId.value, payload)
+        savedDates.push(d)
         toast('修改成功')
       } else {
         const created = await createRecord(payload)
         if (created.data?.data?.status === 'pending') pendingSaved++
+        savedDates.push(d)
         ok++
       }
     }
@@ -1071,7 +1327,7 @@ async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
     if (!editingId.value) {
       if (keepOpen) {
         toast(pendingSaved > 0 ? '已提交，等班组长审核，可继续记一笔' : `已记录，可继续记一笔`)
-        form.value.quantity = form.value.type === 'rest' ? '0' : form.value.quantity
+        if (!isSplit) form.value.quantity = form.value.type === 'rest' ? '0' : form.value.quantity
         multiDays.value = []
         // 扣款多是「就这一笔」的事（迟到/损坏），连记下一笔时不带过去，免得手滑重复扣；
         // 补贴与说明一般是每天都有的，保留原样继续用。
@@ -1086,7 +1342,8 @@ async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
     }
     await loadDay()
   } catch (e: any) {
-    toast(e.response?.data?.message || '保存失败', 'error')
+    const msg = e.response?.data?.message || '保存失败'
+    toast(savedDates.length ? `${msg}；已成功保存：${savedDates.join('、')}` : msg, 'error')
   } finally {
     saving.value = false
   }
@@ -1115,9 +1372,12 @@ function askDeleteRecord(id: number) {
 onMounted(async () => {
   // 先取工地与计件项目：工地列表用于校验「上次工地」并决定初始上下文
   try {
-    const [p, pi] = await Promise.all([listProjects({ status: 'active' }), listPieceItems({ status: 'active' })])
-    if (p.data?.code === 0) projects.value = p.data.data
-    if (pi.data?.code === 0) pieceItems.value = pi.data.data
+    const [p, pi, sr, wr] = await Promise.allSettled([listProjects({ status: 'active' }), listPieceItems({ status: 'active' }), listShiftRules(), listRules({ rule_type: 'shift_conversion', enabled: true })])
+    if (p.status === 'fulfilled' && p.value.data?.code === 0) projects.value = p.value.data.data
+    if (pi.status === 'fulfilled' && pi.value.data?.code === 0) pieceItems.value = pi.value.data.data
+    // 班次规则只留启用的：停用班次不该出现在记工弹窗里
+    if (sr.status === 'fulfilled' && sr.value.data?.code === 0) shiftRules.value = (sr.value.data.data?.rules || []).filter((r: ShiftRule) => r.enabled)
+    if (wr.status === 'fulfilled' && wr.value.data?.code === 0) workRules.value = wr.value.data.data?.rules || []
   } catch {}
 
   // 初始化工地上下文：route.query.project → 上次工地（须仍在工地列表里）→ 全部工地
@@ -1142,7 +1402,7 @@ onMounted(async () => {
 
 <style scoped>
 .date-chip {
-  @apply flex flex-col items-center justify-center w-[52px] sm:w-14 py-1.5 sm:py-2 rounded-xl border border-border text-foreground hover:bg-muted transition-all;
+  @apply flex flex-col items-center justify-center w-[46px] sm:w-14 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-border text-foreground hover:bg-muted transition-all;
 }
 .date-chip-active {
   @apply bg-brand-gradient text-white border-transparent shadow-glow;

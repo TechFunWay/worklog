@@ -55,8 +55,8 @@ export function fmtQty(value: number | string | undefined | null): string {
   return String(+n.toFixed(2))
 }
 
-export const TYPE_LABELS: Record<string, string> = { day: '点工', hour: '点时', piece: '计件' }
-export const TYPE_ICONS: Record<string, string> = { day: '📅', hour: '⏱', piece: '📦' }
+export const TYPE_LABELS: Record<string, string> = { day: '点工', hour: '点时', piece: '计件', hour2day: '工时折天', hour2day_split: '工时统计', rest: '休息' }
+export const TYPE_ICONS: Record<string, string> = { day: '📅', hour: '⏱', piece: '📦', hour2day: '🕗', hour2day_split: '🧮', rest: '🛌' }
 export const METHOD_LABELS: Record<string, string> = { cash: '现金', wechat: '微信', alipay: '支付宝', other: '其他' }
 
 export function fmtDateCN(d: string): string {

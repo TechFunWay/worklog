@@ -33,7 +33,7 @@
         <form @submit.prevent="handleChangePassword" class="space-y-4">
           <div>
             <label class="block text-sm font-medium text-foreground mb-1.5">当前密码</label>
-            <input v-model="oldPassword" type="password" required class="input-field" autofocus />
+            <input v-model="oldPassword" type="password" required class="input-field" />
           </div>
           <div>
             <label class="block text-sm font-medium text-foreground mb-1.5">新密码</label>
@@ -69,7 +69,7 @@
     </div>
 
     <!-- Security questions -->
-    <section class="surface rounded-2xl p-6 sm:p-7">
+    <section ref="securitySection" class="surface rounded-2xl p-6 sm:p-7">
       <div class="flex items-center gap-3 mb-5">
         <div class="w-10 h-10 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 flex items-center justify-center">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
@@ -102,8 +102,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, computed, nextTick, onMounted, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 import { changePassword, regenerateAPIKey } from '../api/auth'
 import { getSecurityQuestions, setSecurityQuestions } from '../api/security'
@@ -111,7 +111,9 @@ import { passwordValidationError } from '../utils/password'
 
 const authStore = useAuthStore()
 const router = useRouter()
+const route = useRoute()
 const userInitial = computed(() => (authStore.user?.username || 'U').charAt(0).toUpperCase())
+const securitySection = ref<HTMLElement | null>(null)
 
 const oldPassword = ref('')
 const newPassword = ref('')
@@ -135,7 +137,21 @@ const apiKeyLoading = ref(false)
 const apiKeyMsg = ref('')
 const apiKeySuccess = ref(false)
 
+function focusSecurityQuestions() {
+  nextTick(() => {
+    const input = securitySection.value?.querySelector('input')
+    if (!input) return
+    input.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    input.focus({ preventScroll: true })
+  })
+}
+
+watch(() => route.query.focus, (focus) => {
+  if (focus === 'security-questions') focusSecurityQuestions()
+})
+
 onMounted(async () => {
+  if (route.query.focus === 'security-questions') focusSecurityQuestions()
   try {
     const res = await getSecurityQuestions()
     if (res.data?.code === 0 && res.data.data?.has_questions) {

@@ -238,9 +238,10 @@
               class="relative block h-6 w-11 rounded-full transition-colors"
               :class="form.auto_approve ? 'bg-brand-500' : 'bg-muted'"
             >
+              <!-- 旋钮 absolute 贴边：left-0.5 + translate-x-5 让开/关两态左右各留 2px，否则开启态右侧留 4px 不对称 -->
               <span
-                class="absolute top-0.5 block h-5 w-5 rounded-full bg-white shadow transition-transform"
-                :class="form.auto_approve ? 'translate-x-5' : 'translate-x-0.5'"
+                class="absolute top-0.5 left-0.5 block h-5 w-5 rounded-full bg-white shadow transition-transform"
+                :class="form.auto_approve ? 'translate-x-5' : 'translate-x-0'"
               ></span>
             </span>
           </button>

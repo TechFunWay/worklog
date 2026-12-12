@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
+	"smallgo/server/database"
 	"smallgo/server/sysconfig"
 )
 
@@ -31,27 +33,59 @@ func init() {
 }
 
 // getPIIKey 取（或首次生成）32 字节密钥。密钥只在服务端使用，任何接口都不下发。
+//
+// 首次初始化使用 (user_id, key) 唯一索引上的 UPSERT DO NOTHING：并发调用者
+// 只有一个能插入候选密钥，其余调用者随后读取同一个赢家值。已经存在的非空
+// 值必须合法，否则直接报错，绝不能静默换钥导致历史密文无法解密。
 func getPIIKey(db *gorm.DB) ([]byte, error) {
 	s, err := sysconfig.GetConfig(db, piiKeyConfigKey, 0)
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, err
 	}
-	// 首次使用时该键还不存在，GetConfig 会回 ErrRecordNotFound —— 视为空，走下面的生成分支。
 	if s != "" {
-		b, e := base64.StdEncoding.DecodeString(s)
-		if e == nil && len(b) == 32 {
-			return b, nil
-		}
+		return decodePIIKey(s)
 	}
+
 	buf := make([]byte, 32)
 	if _, e := rand.Read(buf); e != nil {
 		return nil, e
 	}
 	val := base64.StdEncoding.EncodeToString(buf)
-	if e := sysconfig.UpdateConfig(db, piiKeyConfigKey, val, 0); e != nil {
+
+	// 唯一索引保证并发初始化只有一个赢家；DO NOTHING 也保证不会覆盖
+	// 另一个调用者已经写入的合法密钥。
+	row := database.SystemConfig{UserID: 0, Key: piiKeyConfigKey, Value: val}
+	if e := db.Clauses(clause.OnConflict{DoNothing: true}).Create(&row).Error; e != nil {
 		return nil, e
 	}
-	return buf, nil
+
+	// 无论本调用是否插入成功，都以数据库里的最终值为准。
+	stored, e := sysconfig.GetConfig(db, piiKeyConfigKey, 0)
+	if e != nil {
+		return nil, e
+	}
+	if stored == "" {
+		// 兼容历史上手工留下的空值行：只在仍为空时条件更新，避免并发
+		// 初始化互相覆盖。更新后再次读取，保证返回值与落库值一致。
+		if e := db.Model(&database.SystemConfig{}).
+			Where("user_id = ? AND key = ? AND value = ?", 0, piiKeyConfigKey, "").
+			Update("value", val).Error; e != nil {
+			return nil, e
+		}
+		stored, e = sysconfig.GetConfig(db, piiKeyConfigKey, 0)
+		if e != nil {
+			return nil, e
+		}
+	}
+	return decodePIIKey(stored)
+}
+
+func decodePIIKey(s string) ([]byte, error) {
+	b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(s))
+	if err != nil || len(b) != 32 {
+		return nil, fmt.Errorf("PII 密钥配置非法：必须是 32 字节的 Base64 值")
+	}
+	return b, nil
 }
 
 func piiEncrypt(db *gorm.DB, plain string) (string, error) {

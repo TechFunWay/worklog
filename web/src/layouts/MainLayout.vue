@@ -17,9 +17,10 @@
     >
       <div class="h-full m-3 mr-0 lg:mr-3 rounded-2xl surface flex flex-col overflow-hidden">
         <!-- Brand -->
-        <div class="flex items-center gap-3 h-20 px-6 border-b border-border">
-          <div class="w-11 h-11 rounded-xl bg-brand-gradient flex items-center justify-center shadow-glow shrink-0">
-            <span class="text-white font-display font-extrabold text-lg">{{ siteInitial }}</span>
+        <div class="flex items-center gap-2.5 h-16 px-5 border-b border-border">
+          <div class="w-10 h-10 rounded-xl bg-brand-gradient flex items-center justify-center shadow-glow shrink-0 overflow-hidden">
+            <img v-if="authStore.siteIcon" :src="authStore.siteIconUrl" alt="" class="w-full h-full object-cover" />
+            <span v-else class="text-white font-display font-extrabold text-base">{{ siteInitial }}</span>
           </div>
           <div class="min-w-0">
             <h1 class="text-base font-display font-bold text-foreground truncate">{{ authStore.siteTitle }}</h1>
@@ -28,9 +29,9 @@
         </div>
 
         <!-- Nav -->
-        <nav class="flex-1 overflow-y-auto px-4 py-5 space-y-1">
+        <nav class="flex-1 overflow-y-auto px-3 py-3 space-y-0.5">
           <template v-for="group in navGroups" :key="group.label">
-            <div class="px-3 pt-5 pb-2 first:pt-0">
+            <div class="px-3 pt-3 pb-1.5 first:pt-0">
               <span class="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">{{ group.label }}</span>
             </div>
             <RouterLink
@@ -57,7 +58,7 @@
           </template>
 
           <template v-if="authStore.isAdmin">
-            <div class="px-3 pt-6 pb-2">
+            <div class="px-3 pt-4 pb-1.5">
               <span class="text-[11px] font-bold text-muted-foreground uppercase tracking-widest">系统管理</span>
             </div>
             <RouterLink
@@ -80,9 +81,9 @@
         </nav>
 
         <!-- User card -->
-        <div class="p-4 border-t border-border">
-          <div class="flex items-center gap-3 p-2.5 rounded-xl bg-muted">
-            <div class="w-10 h-10 rounded-full bg-brand-gradient flex items-center justify-center text-white font-bold text-sm shrink-0">
+        <div class="p-3 border-t border-border">
+          <div class="flex items-center gap-2.5 p-2 rounded-xl bg-muted">
+            <div class="w-9 h-9 rounded-full bg-brand-gradient flex items-center justify-center text-white font-bold text-sm shrink-0">
               {{ userInitial }}
             </div>
             <div class="min-w-0 flex-1">
@@ -100,8 +101,8 @@
         </div>
 
         <!-- Version -->
-        <div class="px-4 pb-3 flex justify-center">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-muted text-muted-foreground border border-border/50">
+        <div class="px-3 pb-2 flex justify-center">
+          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-muted text-muted-foreground border border-border/50" :title="versionTitle">
             <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
             {{ versionInfo }}
           </span>
@@ -118,7 +119,7 @@
     <!-- Main column -->
     <div class="flex-1 flex flex-col min-h-dvh min-w-0 lg:pl-72">
       <header class="app-header sticky top-0 z-20 px-3 sm:px-4 lg:px-8 pt-2 sm:pt-3">
-        <div class="h-12 sm:h-16 flex items-center justify-between px-3 sm:px-6 rounded-2xl surface">
+        <div class="h-11 sm:h-16 flex items-center justify-between px-3 sm:px-6 rounded-xl sm:rounded-2xl surface">
           <div class="flex items-center gap-2 sm:gap-3 min-w-0">
             <button class="lg:hidden -ml-1 inline-flex shrink-0 items-center justify-center min-w-11 min-h-11 rounded-lg text-foreground hover:bg-muted" aria-label="打开菜单" @click="sidebarOpen = !sidebarOpen">
               <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
@@ -168,15 +169,20 @@
         </div>
       </header>
 
-      <main class="flex-1 min-w-0 p-3 sm:p-6 xl:p-8 overflow-auto pb-[calc(72px_+_var(--app-bottom-inset))] lg:pb-8">
+      <!-- 手机端内容区内边距 10px（桌面 24/32px 不变）：屏幕上每一点边距都是
+           从可见条目里抢来的，10px 已足够让卡片不贴屏幕边。 -->
+      <main class="flex-1 min-w-0 p-2.5 sm:p-6 xl:p-8 overflow-auto pb-[calc(64px_+_var(--app-bottom-inset))] lg:pb-8">
         <!-- 赞赏横幅：班组长（老板）与系统管理员可见，工人登录不显示；
              关闭不持久化，刷新后再次出现；支持过当前版本后隐藏，
              应用升级到新版本后再次出现 -->
-        <div v-if="supportStore.bannerVisible" class="mb-3 sm:mb-4 flex items-center justify-between gap-2 rounded-xl border border-amber-400/40 bg-amber-400/10 px-3 py-2 text-xs sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm">
+        <!-- 赞赏横幅只占一行：内边距与关闭按钮都按紧凑值给，
+             不让它挤占正文首屏空间（手机上尤其明显）。 -->
+        <!-- 负上边距抵消 main 的 padding-top，让横幅紧贴顶栏下沿，不再空出一大块。 -->
+        <div v-if="supportStore.bannerVisible" class="-mt-1.5 sm:-mt-4 xl:-mt-5 mb-2 sm:mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-[11px] sm:rounded-xl sm:px-3 sm:py-1 sm:text-xs">
           <span class="min-w-0 truncate text-foreground">
-            ❤ <button class="font-semibold text-brand-600 hover:underline dark:text-brand-300" @click="supportStore.open()">请作者喝杯咖啡</button><span class="hidden sm:inline"> 如果这个应用对你有帮助，欢迎（不赞赏不影响任何功能）。</span>
+            ❤ <button class="font-semibold text-brand-600 hover:underline dark:text-brand-300" @click="supportStore.open()">支持作者</button><span class="hidden sm:inline">（不支持也不影响使用）。</span><span class="sm:hidden">，不支持也不影响使用</span>
           </span>
-          <button class="shrink-0 inline-flex items-center justify-center min-w-11 min-h-11 -mr-2 text-lg leading-none text-muted-foreground hover:text-foreground" title="关闭" aria-label="关闭赞赏横幅" @click="supportStore.dismissBanner()">×</button>
+          <button class="relative shrink-0 inline-flex items-center justify-center w-6 h-6 -mr-1 rounded-md text-sm leading-none text-muted-foreground hover:bg-amber-400/15 hover:text-foreground after:absolute after:-inset-2 after:content-['']" title="关闭" aria-label="关闭赞赏横幅" @click="supportStore.dismissBanner()">×</button>
         </div>
 
         <RouterView v-slot="{ Component }">
@@ -200,7 +206,7 @@
         v-for="item in mobileNav"
         :key="item.to"
         :to="item.to"
-        class="relative flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold min-h-14"
+        class="relative flex flex-col items-center justify-center gap-0 py-1 text-[10px] font-semibold min-h-11 sm:min-h-14 sm:text-[11px] sm:gap-0.5 sm:py-2"
         :class="isActive(item.to) ? 'text-brand-600 dark:text-brand-400' : 'text-muted-foreground'"
       >
         <span class="w-6 h-6 block" v-html="item.icon"></span>
@@ -208,7 +214,7 @@
         <span v-if="item.badge" class="absolute top-1 right-3 min-w-[18px] h-[18px] px-1 rounded-full bg-red-500 text-white text-[10px] leading-[18px] text-center font-bold">{{ item.badge > 99 ? '99+' : item.badge }}</span>
       </RouterLink>
       <button
-        class="flex flex-col items-center justify-center gap-0.5 py-2 text-[11px] font-semibold text-muted-foreground min-h-14"
+        class="flex flex-col items-center justify-center gap-0 py-1 text-[10px] font-semibold text-muted-foreground min-h-11 sm:min-h-14 sm:text-[11px] sm:gap-0.5 sm:py-2"
         @click="sidebarOpen = true"
       >
         <span class="w-6 h-6 block"><svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16"/></svg></span>
@@ -268,6 +274,8 @@ const sidebarOpen = ref(false)
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
 const versionInfo = ref('')
+// 悬停可看完整构建信息（内部包名、构建时间、提交号），不占界面空间
+const versionTitle = ref('')
 
 onMounted(async () => {
   // 强制刷新角色上下文：退出后换另一个账号登录时组件会重新挂载，但 Pinia
@@ -279,7 +287,10 @@ onMounted(async () => {
     const res = await getVersion()
     if (res.data?.code === 0) {
       const d = res.data.data
-      versionInfo.value = `${d.appName} ${d.version}`
+      // 侧栏顶部已经写了应用名，这里只显示版本号：
+      // appName 在飞牛包里是内部包标识（techfunway-worklog），对用户没有意义还容易露馅。
+      versionInfo.value = `${d.version}`
+      versionTitle.value = [d.appName, d.version, d.buildTime, d.gitCommit].filter(Boolean).join(' · ')
       // 赞赏提示只给班组长（老板）与系统管理员：工人登录时不提示，
       // 免得工人看到向自己募捐的横幅，老板和包工头没面子。
       if (!worklogStore.isWorker && (worklogStore.isBoss || authStore.isAdmin)) await supportStore.init(true, d)
@@ -295,6 +306,7 @@ const iconWorkers = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24">
 const iconAdvance = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8c-1.657 0-3 .895-3 2s1.343 2 3 2 3 .895 3 2-1.343 2-3 2m0-8c1.11 0 2.08.402 2.599 1M12 8V7m0 1v8m0 0v1m0-1c-1.11 0-2.08-.402-2.599-1M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
 const iconProject = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 21h18M5 21V7l8-4v18m9 0V11l-7-4m-3 4h.01M9 13h.01M9 17h.01M15 13h.01M15 17h.01"/></svg>'
 const iconPiece = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"/></svg>'
+const iconShift = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
 const iconData = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>'
 const iconGear = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/></svg>'
 const iconUser = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>'
@@ -316,6 +328,7 @@ const navGroups = computed<{ label: string; items: NavItem[] }[]>(() => {
         { to: '/admin/records', label: '记工', icon: iconRecord },
         { to: '/admin/review', label: '报工审核', icon: iconReview, badge: worklogStore.pendingReview },
         { to: '/admin/attendance', label: '考勤表', icon: iconCalendar },
+        { to: '/admin/attendance/appeals', label: '考勤申诉', icon: iconCalendar },
         { to: '/admin/batch', label: '批量报工', icon: iconBatch },
         { to: '/admin/settlements', label: '结算', icon: iconSettle },
         { to: '/admin/stats', label: '统计', icon: iconStats },
@@ -328,6 +341,8 @@ const navGroups = computed<{ label: string; items: NavItem[] }[]>(() => {
         { to: '/admin/advances', label: '借支', icon: iconAdvance },
         { to: '/admin/projects', label: '工地', icon: iconProject },
         { to: '/admin/piece-items', label: '计件项目', icon: iconPiece },
+        { to: '/admin/shift-rules', label: '班次规则', icon: iconShift },
+        ...(isBoss.value ? [{ to: '/admin/rules', label: '规则中心', icon: iconShift }] : []),
         { to: '/admin/entry-codes', label: '扫码报工', icon: iconQr },
       ],
     },
@@ -350,6 +365,7 @@ const navGroups = computed<{ label: string; items: NavItem[] }[]>(() => {
         { to: '/admin', label: '我的工资', icon: iconBoard },
         { to: '/admin/records', label: '记工', icon: iconRecord },
         { to: '/admin/attendance', label: '考勤表', icon: iconCalendar },
+        { to: '/admin/attendance/appeals', label: '考勤申诉', icon: iconCalendar },
         { to: '/admin/settlements', label: '未结/已结', icon: iconSettle },
       ],
     },
@@ -387,9 +403,13 @@ const titleMap: Record<string, string> = {
   '/admin/advances': '借支',
   '/admin/projects': '工地管理',
   '/admin/piece-items': '计件项目',
+  '/admin/shift-rules': '班次规则',
+  '/admin/rules': '规则中心',
   '/admin/data': '数据备份',
   '/admin/team': '我的班组',
   '/admin/attendance': '考勤表',
+  '/admin/attendance/photo': '拍照考勤',
+  '/admin/attendance/appeals': '考勤申诉',
   '/admin/profile': '个人资料',
   '/admin/settings': '偏好设置',
   '/admin/users': '用户管理',
@@ -433,7 +453,7 @@ watch(
 function goToSecurityQuestions() {
   showSecurityModal.value = false
   authStore.dismissSecurityPrompt()
-  router.push('/admin/profile')
+  router.push({ path: '/admin/profile', query: { focus: 'security-questions' } })
 }
 
 function dismissSecurityPrompt() {
@@ -491,7 +511,7 @@ onBeforeUnmount(() => {
   }
 }
 .nav-link {
-  @apply flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-200;
+  @apply flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold transition-all duration-200;
 }
 .nav-link-active {
   @apply bg-brand-gradient text-white shadow-glow;
@@ -500,7 +520,7 @@ onBeforeUnmount(() => {
   @apply text-foreground hover:bg-muted;
 }
 .nav-icon {
-  @apply w-9 h-9 rounded-lg flex items-center justify-center transition-colors shrink-0;
+  @apply w-8 h-8 rounded-lg flex items-center justify-center transition-colors shrink-0;
 }
 .menu-item {
   @apply flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium text-foreground hover:bg-muted transition-colors;

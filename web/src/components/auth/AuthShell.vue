@@ -19,8 +19,9 @@
       <div class="w-full max-w-md">
         <!-- Brand -->
         <div class="flex flex-col items-center text-center mb-3.5 sm:mb-7 animate-fade-in">
-          <div class="logo-badge">
-            <span class="font-display font-extrabold text-lg sm:text-xl text-white">{{ siteInitial }}</span>
+          <div class="logo-badge overflow-hidden">
+            <img v-if="authStore.siteIcon" :src="authStore.siteIconUrl" alt="" class="w-full h-full object-cover" />
+            <span v-else class="font-display font-extrabold text-lg sm:text-xl text-white">{{ siteInitial }}</span>
           </div>
           <h1 class="mt-2 sm:mt-4 font-display text-base sm:text-lg font-bold tracking-tight text-white/90">{{ authStore.siteTitle }}</h1>
         </div>

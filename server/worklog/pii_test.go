@@ -6,12 +6,16 @@ package worklog
 // 工资表导出要显式请求。
 
 import (
+	"encoding/base64"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/gin-gonic/gin"
+	"smallgo/server/database"
+	"smallgo/server/sysconfig"
 )
 
 func piiWorker(t *testing.T, r *gin.Engine, uid int, body map[string]interface{}) (*httptest.ResponseRecorder, map[string]interface{}) {
@@ -128,6 +132,19 @@ func TestPayrollExportWithPII(t *testing.T) {
 	if !strings.Contains(body2, "6222021234567890123") {
 		t.Fatalf("工资表应含银行卡明文: %s", body2[:300])
 	}
+	var auditRow database.AuditLog
+	if err := db.Where("action = ?", "payroll_export_pii").Order("id DESC").First(&auditRow).Error; err != nil {
+		t.Fatalf("缺少代发导出审计: %v", err)
+	}
+	if auditRow.UserID != 1 || auditRow.TargetType != "user" || auditRow.TargetID != 1 {
+		t.Fatalf("代发导出审计上下文不完整: %#v", auditRow)
+	}
+	if !strings.Contains(auditRow.Detail, "settlements=1") || !strings.Contains(auditRow.Detail, "fields=bank_card,id_card") {
+		t.Fatalf("代发导出审计范围缺失: %q", auditRow.Detail)
+	}
+	if strings.Contains(auditRow.Detail, "6222021234567890123") {
+		t.Fatal("代发导出审计明细泄露银行卡明文")
+	}
 
 	// 组长带 with_pii=1 也拿不到
 	bindLeader(t, db, 41)
@@ -146,15 +163,156 @@ func TestWorkerPIIUpdateByBossOnly(t *testing.T) {
 	wid := uint(mustOK(t, w, out, "create")["id"].(float64))
 
 	bindLeader(t, db, 51)
-	// 组长改薪资（不带敏感字段）
-	if _, o := doReq(r, http.MethodPut, "/api/worklog/workers/"+itoa(int(wid)), 51, map[string]interface{}{
+	// 组长没有档案写权限（使用指南：档案查看为主），改薪资必须 403。
+	if w2, o := doReq(r, http.MethodPut, "/api/worklog/workers/"+itoa(int(wid)), 51, map[string]interface{}{
+		"name": "孙八", "daily_wage_cents": 35000,
+	}); w2.Code != http.StatusForbidden {
+		t.Fatalf("组长改薪资应为 403，实际 %d %v", w2.Code, o)
+	}
+	// 老板改薪资（不带敏感字段）不应清空已存的银行卡。
+	if _, o := doReq(r, http.MethodPut, "/api/worklog/workers/"+itoa(int(wid)), 1, map[string]interface{}{
 		"name": "孙八", "daily_wage_cents": 35000,
 	}); o["code"].(float64) != 0 {
-		t.Fatalf("组长改薪资失败: %v", o)
+		t.Fatalf("老板改薪资失败: %v", o)
 	}
 	var row Worker
 	db.First(&row, wid)
 	if row.BankCardEnc == "" {
-		t.Fatal("组长编辑不应清空银行卡")
+		t.Fatal("老板编辑（不带敏感字段）不应清空银行卡")
+	}
+}
+
+// TestGetPIIKeyConcurrentSingleWinner 并发首次初始化只能落库一个赢家密钥。
+func TestGetPIIKeyConcurrentSingleWinner(t *testing.T) {
+	_, db := setupTest(t)
+	const workers = 24
+	start := make(chan struct{})
+	keys := make(chan string, workers)
+	errs := make(chan error, workers)
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			key, err := getPIIKey(db)
+			if err != nil {
+				errs <- err
+				return
+			}
+			keys <- base64.StdEncoding.EncodeToString(key)
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(keys)
+	close(errs)
+	for err := range errs {
+		t.Fatalf("并发初始化 PII 密钥失败: %v", err)
+	}
+	unique := map[string]struct{}{}
+	for key := range keys {
+		unique[key] = struct{}{}
+	}
+	if len(unique) != 1 {
+		t.Fatalf("并发初始化产生 %d 个不同密钥，want 1", len(unique))
+	}
+	stored, err := sysconfig.GetConfig(db, piiKeyConfigKey, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := unique[stored]; !ok {
+		t.Fatal("数据库密钥与调用方返回值不一致")
+	}
+}
+
+// TestGetPIIKeyRejectsInvalidExisting 已存在的非空非法密钥必须报错且不被覆盖。
+func TestGetPIIKeyRejectsInvalidExisting(t *testing.T) {
+	_, db := setupTest(t)
+	bad := base64.StdEncoding.EncodeToString([]byte("too-short"))
+	if err := sysconfig.UpdateConfig(db, piiKeyConfigKey, bad, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := getPIIKey(db); err == nil {
+		t.Fatal("非法非空 PII 密钥应直接报错")
+	}
+	stored, err := sysconfig.GetConfig(db, piiKeyConfigKey, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stored != bad {
+		t.Fatalf("非法密钥被静默替换: got %q want %q", stored, bad)
+	}
+}
+
+// TestWorkerPIIUpdateOmittedPreservesExplicitEmptyClears 老板省略 PII 字段保留原值，
+// 显式传空串才清空。
+func TestWorkerPIIUpdateOmittedPreservesExplicitEmptyClears(t *testing.T) {
+	r, db := setupTest(t)
+	w, out := piiWorker(t, r, 1, map[string]interface{}{
+		"name": "周九", "daily_wage_cents": 30000,
+		"id_card": "110101199003078888", "bank_card": "6222021234567890123",
+	})
+	wid := uint(mustOK(t, w, out, "create")["id"].(float64))
+	var before Worker
+	if err := db.First(&before, wid).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 省略两个 PII 字段：只改工资，原密文必须保留。
+	if w, out := doReq(r, http.MethodPut, "/api/worklog/workers/"+itoa(int(wid)), 1, map[string]interface{}{
+		"name": "周九", "daily_wage_cents": 35000,
+	}); out["code"].(float64) != 0 {
+		t.Fatalf("老板更新工人失败: %s", w.Body.String())
+	}
+	var after Worker
+	db.First(&after, wid)
+	if after.IDCardEnc != before.IDCardEnc || after.BankCardEnc != before.BankCardEnc {
+		t.Fatal("省略 PII 字段时清空了原值")
+	}
+
+	// 显式空串：按清空处理。
+	if w, out := doReq(r, http.MethodPut, "/api/worklog/workers/"+itoa(int(wid)), 1, map[string]interface{}{
+		"name": "周九", "daily_wage_cents": 35000, "id_card": "", "bank_card": "",
+	}); out["code"].(float64) != 0 {
+		t.Fatalf("老板清空 PII 失败: %s", w.Body.String())
+	}
+	db.First(&after, wid)
+	if after.IDCardEnc != "" || after.BankCardEnc != "" {
+		t.Fatal("显式空串未清空 PII")
+	}
+}
+
+// TestPIIReadAuditContainsContextButNoPlaintext 明文读取必须留下操作者/目标/范围/IP，
+// 且审计明细不能包含明文。
+func TestPIIReadAuditContainsContextButNoPlaintext(t *testing.T) {
+	r, db := setupTest(t)
+	w, out := piiWorker(t, r, 1, map[string]interface{}{
+		"name": "吴十", "daily_wage_cents": 30000,
+		"id_card": "110101199003078888", "bank_card": "6222021234567890123",
+	})
+	wid := uint(mustOK(t, w, out, "create")["id"].(float64))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/worklog/workers/"+itoa(int(wid))+"/pii", nil)
+	req.Header.Set("X-Test-User", "1")
+	req.RemoteAddr = "203.0.113.9:1234"
+	recorder := httptest.NewRecorder()
+	r.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("读取 PII 失败: %d %s", recorder.Code, recorder.Body.String())
+	}
+
+	var row database.AuditLog
+	if err := db.Where("action = ?", "worker_pii_read").Order("id DESC").First(&row).Error; err != nil {
+		t.Fatalf("缺少 PII 读取审计: %v", err)
+	}
+	if row.UserID != 1 || row.TargetType != "worker" || row.TargetID != wid || row.IP != "203.0.113.9" {
+		t.Fatalf("PII 审计上下文不完整: %#v", row)
+	}
+	if !strings.Contains(row.Detail, "fields=id_card,bank_card") || !strings.Contains(row.Detail, "owner_user_id=1") {
+		t.Fatalf("PII 审计范围缺失: %q", row.Detail)
+	}
+	if strings.Contains(row.Detail, "110101199003078888") || strings.Contains(row.Detail, "6222021234567890123") {
+		t.Fatal("PII 审计明细泄露明文")
 	}
 }

@@ -29,7 +29,10 @@ var (
 	// ErrUserDeleteBlocked is returned when a registered app guard wants to
 	// keep the user (its business data still references the account).
 	ErrUserDeleteBlocked = errors.New("该用户在应用中已有数据，不能删除；可改为禁用账号")
-	ErrFnOSNotBound      = errors.New("此飞牛 NAS 账号尚未绑定应用账号")
+	// ErrAccountDisabled 只在密码已验证通过时返回：既给本人可行动的提示，
+	// 又不给猜密码的人任何账号存在性信息。
+	ErrAccountDisabled  = errors.New("该账号已被禁用，请联系管理员")
+	ErrFnOSNotBound     = errors.New("此飞牛 NAS 账号尚未绑定应用账号")
 	ErrFnOSAlreadyBound = errors.New("此飞牛 NAS 账号已绑定其他应用账号")
 )
 
@@ -159,15 +162,15 @@ func Login(db *gorm.DB, username string, password string, passwordMd5 string, jw
 		return nil, fmt.Errorf("用户名或密码错误")
 	}
 
-	if user.Status != 1 {
-		// Generic error — masking disabled accounts as "wrong credentials"
-		// prevents username enumeration via response inspection.
-		return nil, fmt.Errorf("用户名或密码错误")
-	}
-
 	verified, needsRehash := verifyStoredPassword(user.Password, password, passwordMd5)
 	if !verified {
 		return nil, fmt.Errorf("用户名或密码错误")
+	}
+
+	// 密码验证通过之后才区分「被禁用」：不知道密码的攻击者拿到的仍然是通用错误，
+	// 防枚举性质不变；而真实用户不再被「用户名或密码错误」误导到反复改密码。
+	if user.Status != 1 {
+		return nil, ErrAccountDisabled
 	}
 	if user.AuthVersion == 0 {
 		user.AuthVersion = 1

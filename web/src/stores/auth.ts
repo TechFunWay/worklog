@@ -6,6 +6,7 @@ import { getSecurityQuestions } from '../api/security'
 import { useThemeStore } from './theme'
 import { SK } from '../utils/storage-keys'
 import { onFnOSGatewayOrigin } from '../utils/gateway'
+import { DEFAULT_FAVICON, resolveAppUrl } from '../utils/asset-url'
 
 export const useAuthStore = defineStore('auth', () => {
   const token = ref(localStorage.getItem(SK.token) || '')
@@ -14,6 +15,8 @@ export const useAuthStore = defineStore('auth', () => {
   const allowRegister = ref(true)
   const setupRequired = ref(false)
   const siteTitle = ref('工记')
+  const siteIcon = ref('')
+  const siteIconUrl = computed(() => resolveAppUrl(siteIcon.value || DEFAULT_FAVICON, import.meta.env.BASE_URL))
   // 当前登录态从哪来，由服务端在 checkAuth 里判定（只有服务端知道这次请求是
   // 不是走网关 socket、以及有没有应用自己的凭证）：
   //   gateway —— 仅凭网关注入的 NAS 身份成立，会话实际归 NAS 所有，NAS 那侧
@@ -22,6 +25,10 @@ export const useAuthStore = defineStore('auth', () => {
   //              也完全不需要跟随 NAS。
   const sessionSource = ref<'app' | 'gateway'>('app')
   watch(siteTitle, (t) => { document.title = t }, { immediate: true })
+  watch(siteIconUrl, (url) => {
+    const link = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+    if (link) link.href = url
+  }, { immediate: true })
   const hasSecurityQuestions = ref(true)
   const DISMISS_KEY = SK.securityPromptDismissed
   const DISMISS_TTL = 60 * 60 * 1000 // 1 hour
@@ -57,6 +64,7 @@ export const useAuthStore = defineStore('auth', () => {
           if (configsRes.data.data?.site_title) {
             siteTitle.value = configsRes.data.data.site_title
           }
+          siteIcon.value = configsRes.data.data?.site_icon || ''
         }
       } catch {}
 
@@ -121,6 +129,10 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = newUser
   }
 
+  function setSiteIcon(path: string) {
+    siteIcon.value = path
+  }
+
   // 退出登录（用户点击）。必须先让服务端记下「这位用户主动登出了」，再清本地：
   // 网关域上服务端每个请求都能从 X-Trim-Userid 认出应用账号，只清前端的话
   // 下一个请求就把登录态认回来了，用户看到的正是「退不出去」。请求失败也要
@@ -173,5 +185,5 @@ export const useAuthStore = defineStore('auth', () => {
       .catch(() => {})
   }
 
-  return { token, user, requireLogin, allowRegister, setupRequired, siteTitle, hasSecurityQuestions, securityPromptDismissed, sessionSource, isAuthenticated, isAdmin, init, resetInit, setToken, setUser, endSession, logout, checkSetupRequired, dismissSecurityPrompt, refreshSecurityQuestions }
+  return { token, user, requireLogin, allowRegister, setupRequired, siteTitle, siteIcon, siteIconUrl, hasSecurityQuestions, securityPromptDismissed, sessionSource, isAuthenticated, isAdmin, init, resetInit, setToken, setUser, setSiteIcon, endSession, logout, checkSetupRequired, dismissSecurityPrompt, refreshSecurityQuestions }
 })

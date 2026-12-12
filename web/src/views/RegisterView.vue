@@ -14,11 +14,19 @@
         <template v-if="fnosMode === 'bind'">请输入当前使用的应用账号密码；绑定后会继续使用该账号中的数据与设置。</template>
         <template v-else>创建后将成为一个数据独立的新账号；如果已有应用数据，请改为绑定已有账号。</template>
       </div>
-      <div v-if="authStore.setupRequired" class="flex items-start gap-2 rounded-xl border border-brand-400/25 bg-brand-400/10 px-3.5 py-2.5 text-xs leading-5 text-white/70">
-        <svg class="w-4 h-4 shrink-0 mt-0.5 text-brand-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
-        <span v-if="isFnOSBinding">创建的账号将成为管理员，并绑定当前飞牛 NAS 用户，之后可一键登录</span>
-        <span v-else-if="fnosEnabled">创建的账号将成为管理员；如需绑定飞牛 NAS 一键登录，可点击下方「使用飞牛 NAS 登录」</span>
-        <span v-else>创建的账号将成为管理员</span>
+      <div v-if="authStore.setupRequired" class="flex flex-col gap-1.5">
+        <button type="button" @click="showFirstUseTip = !showFirstUseTip"
+          class="inline-flex items-center gap-1 self-start text-[11px] sm:text-xs font-medium text-brand-300/80 hover:text-brand-200 transition-colors">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span>首次使用说明</span>
+          <svg class="w-3 h-3 transition-transform" :class="showFirstUseTip ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
+        </button>
+        <div v-show="showFirstUseTip" class="flex items-start gap-2 rounded-xl border border-brand-400/25 bg-brand-400/10 px-3.5 py-2.5 text-xs leading-5 text-white/70">
+          <svg class="w-4 h-4 shrink-0 mt-0.5 text-brand-300" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+          <span v-if="isFnOSBinding">创建的账号将成为管理员，并绑定当前飞牛 NAS 用户，之后可一键登录</span>
+          <span v-else-if="fnosEnabled">创建的账号将成为管理员；如需绑定飞牛 NAS 一键登录，可点击下方「使用飞牛 NAS 登录」</span>
+          <span v-else>创建的账号将成为管理员</span>
+        </div>
       </div>
 
       <AuthField v-model="username" label="用户名" autocomplete="username" required placeholder="请输入用户名" autofocus>
@@ -113,6 +121,7 @@
 
 <script setup lang="ts">
 import { ref, onMounted, computed } from 'vue'
+const showFirstUseTip = ref(false)
 import { useRouter, useRoute } from 'vue-router'
 import { register, bindFnOSAccount, getFnOSIdentity, fnosLogin } from '../api/auth'
 import { getPublicConfigs } from '../api/config'

@@ -8,6 +8,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"smallgo/server/audit"
 	"smallgo/server/response"
 	"smallgo/server/sysconfig"
 	"smallgo/server/utils"
@@ -488,6 +489,22 @@ func updateReviewStatus(db *gorm.DB, target string) gin.HandlerFunc {
 		}
 		note = limitRunes(note, 120)
 		updated := int64(0)
+		// 组长只能审核本班组的报工，且不能审核自己提交的记录（自记自审等于免掉审核）。
+		// 权限表写的是「组长：报工审核 ✅（本班组）」。
+		var teamUserIDs, teamWorkerIDs []uint
+		if !ac.isBoss() && ac.TeamID != nil {
+			var members []TeamMember
+			if err := db.Where("team_id = ? AND status = ?", *ac.TeamID, "active").Find(&members).Error; err != nil {
+				response.ErrorInternal(c, "读取班组成员失败")
+				return
+			}
+			for _, m := range members {
+				teamUserIDs = append(teamUserIDs, m.UserID)
+				if m.WorkerID != nil {
+					teamWorkerIDs = append(teamWorkerIDs, *m.WorkerID)
+				}
+			}
+		}
 		err := db.Transaction(func(tx *gorm.DB) error {
 			var recs []WorkRecord
 			if err := tx.Where("user_id = ? AND id IN ?", owner, ids).Find(&recs).Error; err != nil {
@@ -497,6 +514,29 @@ func updateReviewStatus(db *gorm.DB, target string) gin.HandlerFunc {
 				return fmt.Errorf("部分记录不存在，请刷新后重试")
 			}
 			for _, r := range recs {
+				if !ac.isBoss() {
+					if r.CreatedBy == ac.UID {
+						return fmt.Errorf("不能审核自己提交的报工，请让老板或同班组其他组长处理")
+					}
+					inTeam := false
+					for _, uidInTeam := range teamUserIDs {
+						if r.CreatedBy == uidInTeam {
+							inTeam = true
+							break
+						}
+					}
+					if !inTeam {
+						for _, wid := range teamWorkerIDs {
+							if r.WorkerID == wid {
+								inTeam = true
+								break
+							}
+						}
+					}
+					if !inTeam {
+						return fmt.Errorf("只能审核本班组的报工")
+					}
+				}
 				if r.Status != RecordStatusPending {
 					return fmt.Errorf("部分记录已被处理，请刷新后重试")
 				}
@@ -648,10 +688,17 @@ func batchCreateRecords(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "有工人不存在或已归档，请刷新后重试")
 			return
 		}
-		// 防双击/网络重试：15 秒内每个工人都有同产品、同日期、同数量的批量记录时，
-		// 认定是同一批重复提交，整批拒绝，避免工资翻倍。
+		// 防双击/网络重试：15 秒内同工人、同产品、同日期、同数量即视为重复行。
+		// 整批都重复 → 直接拒绝（保留原来的双击保护）；
+		// 只有部分重复（车间最常见：漏了个人、改完数量又点一次提交）→ 跳过重复行、
+		// 只记新行，绝不能让已报过的工人被重复计酬（v0.7.17 修复工资翻倍）。
 		windowStart := time.Now().Add(-15 * time.Second)
-		duplicateRows := 0
+		nameByWorker := make(map[uint]string, len(workers))
+		for _, w := range workers {
+			nameByWorker[w.ID] = w.Name
+		}
+		freshRows := make([]prepared, 0, len(preparedRows))
+		skippedNames := make([]string, 0, len(preparedRows))
 		for _, r := range preparedRows {
 			q := db.Model(&WorkRecord{}).
 				Where("user_id = ? AND worker_id = ? AND date = ? AND piece_item_id = ? AND source = ? AND quantity = ? AND created_at >= ?",
@@ -667,13 +714,16 @@ func batchCreateRecords(db *gorm.DB) gin.HandlerFunc {
 				return
 			}
 			if n > 0 {
-				duplicateRows++
+				skippedNames = append(skippedNames, nameByWorker[r.workerID])
+				continue
 			}
+			freshRows = append(freshRows, r)
 		}
-		if duplicateRows == len(preparedRows) {
+		if len(freshRows) == 0 {
 			response.ErrorBadRequest(c, "刚才已提交过同一批报工，请勿重复点击")
 			return
 		}
+		preparedRows = freshRows
 		note := limitRunes(strings.TrimSpace(in.Note), 120)
 		records := make([]WorkRecord, 0, len(preparedRows))
 		var totalCents int64
@@ -694,6 +744,27 @@ func batchCreateRecords(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorInternal(c, "保存失败")
 			return
 		}
-		response.Success(c, gin.H{"created": len(records), "total_quantity": trimFloat(totalQty), "amount_cents": totalCents, "piece_item_id": piece.ID})
+		// 跳过名单只回报给前端做提示：200 人整批里可能跳掉上百个名字，
+		// 直接拼进 Toast 会在手机端撑出半屏（Toast 是 max-w-sm 且不截断），
+		// 所以截到前 8 个 + 「等 N 人」，完整名单进审计日志而不是界面。
+		const maxSkipNames = 8
+		headNames := skippedNames
+		if len(headNames) > maxSkipNames {
+			headNames = headNames[:maxSkipNames]
+		}
+		skipText := strings.Join(headNames, "、")
+		if len(skippedNames) > maxSkipNames {
+			skipText += " 等 " + fmt.Sprint(len(skippedNames)) + " 人"
+		}
+		skipText = limitRunes(skipText, 120)
+		if len(skippedNames) > 0 {
+			audit.Log(db, c, "worklog_batch_skip_duplicate", "piece_item", piece.ID,
+				fmt.Sprintf("date=%s skipped=%d fresh=%d names=%s", in.Date, len(skippedNames), len(records), limitRunes(strings.Join(skippedNames, "、"), 480)))
+		}
+		response.Success(c, gin.H{
+			"created": len(records), "total_quantity": trimFloat(totalQty), "amount_cents": totalCents, "piece_item_id": piece.ID,
+			// 部分重复时把跳过的工人回报给前端，避免班组长以为「没报上」再点一次。
+			"skipped": len(skippedNames), "skipped_names": skipText,
+		})
 	}
 }

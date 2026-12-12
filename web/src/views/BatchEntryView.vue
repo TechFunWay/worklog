@@ -417,7 +417,14 @@ async function submit() {
     }
     const created = Number(res.data?.data?.created ?? rows.length)
     const doneQty = res.data?.data?.total_quantity ?? String(amount)
-    toast(`已为 ${created} 人记工 ${doneQty} 件`)
+    // 部分行 15 秒内已报过：后端只记新行并把跳过名单回报，这里说清楚免得重复点击。
+    const skipped = Number(res.data?.data?.skipped ?? 0)
+    const skippedNames = String(res.data?.data?.skipped_names ?? '')
+    toast(
+      skipped > 0
+        ? `已为 ${created} 人记工 ${doneQty} 件；${skippedNames || skipped + ' 人'}刚才已报过，未重复计入`
+        : `已为 ${created} 人记工 ${doneQty} 件`,
+    )
     // 保留产品/日期/工地/备注，只清空数量并刷新基础数据
     clearQuantities()
     await refreshLists()

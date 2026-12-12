@@ -1,5 +1,7 @@
 <template>
-  <div ref="wrap" class="relative inline-block max-w-full text-left">
+  <!-- block 而非 inline-block：inline-block 会形成行盒，基线以下多出约 16px 空隙，
+       与同排输入框并排时控件顶部错开（工地 vs 单价）。这里用 block 让高度等于按钮本身。 -->
+  <div ref="wrap" class="relative block w-full max-w-full text-left">
     <button
       ref="trigger"
       type="button"
@@ -36,9 +38,10 @@
           v-if="open"
           ref="pop"
           role="listbox"
-          class="fixed z-[90] rounded-xl border border-border bg-surface/95 dark:bg-[#191a28]/95 sm:backdrop-blur-xl shadow-2xl p-1.5 max-h-72 overflow-y-auto overscroll-contain"
+          class="fixed z-[90] rounded-xl border border-border bg-surface/95 dark:bg-[#191a28]/95 dark:border-gray-600 sm:backdrop-blur-xl shadow-2xl dark:shadow-[0_18px_44px_-10px_rgba(0,0,0,0.8),0_0_0_1px_rgba(255,255,255,0.06)] p-1.5 max-h-72 overflow-y-auto overscroll-contain"
           :style="popStyle"
           @pointerdown.stop
+          @click.stop
         >
           <button
             v-for="(opt, i) in options"
@@ -99,19 +102,49 @@ const popStyle = ref<Record<string, string>>({})
 const selected = computed(() => props.options.find(o => o.value === props.modelValue))
 const selectedLabel = computed(() => selected.value?.label || '')
 
+// position 把选项浮层放到触发按钮下方（空间不够时翻到上方）。
+//
+// 关键：高度必须按**实际可用空间**收口，不能只给一个固定的 288px。
+// 手机上键盘弹出后视口只剩 300~400px，固定的最大高度会让浮层探出屏幕底部，
+// 后面的选项永远点不到——这也是「下拉有时选不中」的一个来源。
 function position() {
   const el = trigger.value
   if (!el) return
   const r = el.getBoundingClientRect()
-  const maxH = 288 // max-h-72 + padding
-  const spaceBelow = window.innerHeight - r.bottom
-  const openUp = spaceBelow < maxH && r.top > spaceBelow
-  popStyle.value = {
-    left: `${Math.max(8, Math.min(r.left, window.innerWidth - 8))}px`,
-    top: openUp ? `${Math.max(8, r.top - maxH - 6)}px` : `${r.bottom + 6}px`,
-    minWidth: `${r.width}px`,
-    maxWidth: `${Math.max(r.width, 320)}px`,
-  }
+  const margin = 8 // 与视口边缘至少留 8px
+  const gap = 6 // 与触发按钮的间距
+  const vh = window.innerHeight
+  const vw = window.innerWidth
+  const maxH = 288 // 与 max-h-72 对应（含上下内边距）
+
+  const spaceBelow = vh - r.bottom - gap - margin
+  const spaceAbove = r.top - gap - margin
+  // 下方放不下整块、且上方确实更宽裕时才向上翻，避免在页面中部来回跳。
+  const openUp = spaceBelow < Math.min(maxH, 160) && spaceAbove > spaceBelow
+  const avail = Math.max(120, openUp ? spaceAbove : spaceBelow)
+  const height = Math.min(maxH, avail)
+
+  // 宽度也收口到视口内，避免宽触发按钮把浮层顶出右边。
+  const width = Math.min(Math.max(r.width, 320), vw - margin * 2)
+  const left = Math.max(margin, Math.min(r.left, vw - width - margin))
+
+  popStyle.value = openUp
+    ? {
+        left: `${left}px`,
+        // 向上时用 bottom 锚定：浮层底部贴着触发按钮，内容再短也不会浮在半空。
+        bottom: `${vh - r.top + gap}px`,
+        top: 'auto',
+        minWidth: `${Math.min(r.width, vw - margin * 2)}px`,
+        maxWidth: `${width}px`,
+        maxHeight: `${height}px`,
+      }
+    : {
+        left: `${left}px`,
+        top: `${r.bottom + gap}px`,
+        minWidth: `${Math.min(r.width, vw - margin * 2)}px`,
+        maxWidth: `${width}px`,
+        maxHeight: `${height}px`,
+      }
 }
 
 function openMenu() {
@@ -156,7 +189,11 @@ function pick(opt: SelectOption) {
 
 function onPointerDown(e: PointerEvent) {
   const t = e.target as Node
-  if (wrap.value?.contains(t)) return
+  // 选项浮层是 Teleport 到 body 的，不在 wrap 里。只判断 wrap 会把「点选项」当成
+  // 「点外面」：本监听挂在 window 的捕获阶段，先于选项自身的 click 执行，
+  // 一 pointerdown 就把菜单关掉（v-if 立刻卸载），选项的 click 永远收不到。
+  // 这就是「下拉经常点不动」的根因——只有偶尔抢在卸载前点中才会生效。
+  if (wrap.value?.contains(t) || pop.value?.contains(t)) return
   close()
 }
 

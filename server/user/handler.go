@@ -87,6 +87,9 @@ func handleLogin(db *gorm.DB, gatewayPrefix string) gin.HandlerFunc {
 		secret := getJWTSecret(db)
 		result, err := Login(db, req.Username, req.Password, req.PasswordMd5, secret)
 		if err != nil {
+			// 失败的登录必须留痕：这是排查暴力破解与账号接管的唯一线索。
+			// 只记用户名与来源，绝不记密码或其哈希。
+			audit.Log(db, c, "login_failed", "user", 0, "username="+truncateForAudit(req.Username, 64)+" reason="+err.Error())
 			response.Error(c, http.StatusUnauthorized, response.CodeInvalidCredentials, err.Error())
 			return
 		}
@@ -553,4 +556,14 @@ func RegisterRoutes(publicGroup *gin.RouterGroup, optionalAuthGroup *gin.RouterG
 	adminGroup.DELETE("/users/:id", handleDeleteUser(db))
 	adminGroup.PUT("/users/:id/status", handleToggleStatus(db))
 	adminGroup.PUT("/users/:id/password", handleResetPassword(db))
+}
+
+// truncateForAudit 截断审计 detail 里的用户输入，避免超长用户名把审计表撑爆；
+// 按字符切分而不是字节，保证中文用户名不会被截成乱码。
+func truncateForAudit(s string, n int) string {
+	r := []rune(s)
+	if len(r) <= n {
+		return s
+	}
+	return string(r[:n])
 }

@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"mime/multipart"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -587,15 +589,46 @@ func TestFnOSListensOnPortAndGatewaySocket(t *testing.T) {
 	if len(listeners) != 2 || listeners[0].Listener.Addr().Network() != "tcp" || !listeners[1].IsFnOSGateway || listeners[1].Listener.Addr().Network() != "unix" {
 		t.Fatalf("unexpected fnos listeners: %#v", listeners)
 	}
+	tcpAddr, ok := listeners[0].Listener.Addr().(*net.TCPAddr)
+	if !ok || !tcpAddr.IP.IsUnspecified() {
+		t.Fatalf("fnos direct port must remain LAN-reachable, got %v", listeners[0].Listener.Addr())
+	}
 }
 
-func TestFnOSDirectPortRedirectsToGatewayPrefix(t *testing.T) {
-	r, _ := setupFnOSTestRouter(t)
-	handler := newDirectHandler(r, config.Config{FnOSApp: true, GatewayPrefix: "/app/techfunway-worklog"})
-	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", nil))
-	if w.Code != http.StatusTemporaryRedirect || w.Header().Get("Location") != "/app/techfunway-worklog/" {
-		t.Fatalf("direct fnos entry = status %d location %q", w.Code, w.Header().Get("Location"))
+func TestFnOSDirectAndGatewayRouteIsolation(t *testing.T) {
+	_, db := setupFnOSTestRouter(t)
+	webDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(webDir, "index.html"), []byte("<html>direct</html>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := config.Config{FnOSApp: true, GatewayPrefix: "/app/techfunway-worklog", WebDir: webDir, CORSOrigin: "*"}
+	directCfg := cfg
+	directCfg.FnOSApp = false
+	directCfg.GatewayPrefix = ""
+	direct := newDirectHandler(NewRouter(directCfg, db, "test-secret"), directCfg)
+	gateway := NewRouter(cfg, db, "test-secret")
+	for _, tc := range []struct {
+		name    string
+		handler http.Handler
+		path    string
+		want    int
+	}{
+		{"direct root", direct, "/", http.StatusOK},
+		{"direct api", direct, "/api/health", http.StatusOK},
+		{"direct fnos login absent", direct, "/api/auth/fnos/login", http.StatusNotFound},
+		{"direct fnos entry absent", direct, "/fnos-entry.html", http.StatusNotFound},
+		{"direct prefixed api blocked", direct, "/app/techfunway-worklog/api/health", http.StatusNotFound},
+		{"gateway bare api blocked", gateway, "/api/health", http.StatusNotFound},
+		{"gateway api", gateway, "/app/techfunway-worklog/api/health", http.StatusOK},
+		{"gateway outside prefix blocked", gateway, "/admin", http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			tc.handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			if w.Code != tc.want {
+				t.Fatalf("status=%d body=%s, want %d", w.Code, w.Body.String(), tc.want)
+			}
+		})
 	}
 }
 
@@ -838,30 +871,53 @@ func TestRegisterErrorCodeContract(t *testing.T) {
 	}
 }
 
-// TestLoginGenericErrorDoesNotEnumerateUsers verifies the user-enumeration
-// fix: disabled accounts and non-existent accounts return the same error
-// message so an attacker can't distinguish them.
+// TestLoginGenericErrorDoesNotEnumerateUsers 锁死登录报错的两条性质
+// （2026-12-12 随 v0.8.0 改口径：被禁用账号在密码正确时给出可行动提示）：
+//  1. 防枚举仍然成立——只要密码不对（账号存不存在都一样），提示必须完全相同，
+//     攻击者拿不到任何「这个账号存在」的信号；
+//  2. 密码已经正确时才可以区分「被禁用」：此时对方已掌握口令，提示禁用不再泄露
+//     额外信息，却能让本人知道该去找管理员，而不是反复怀疑自己记错密码。
 func TestLoginGenericErrorDoesNotEnumerateUsers(t *testing.T) {
 	r, db, _ := setupTestRouter(t)
 	registerUser(t, r, "admin", "secret123")
 
-	disabledToken := loginToken(t, r, "admin", "secret123")
-	// Flip admin to status=0 directly so we don't trip the last-admin guard.
+	// 直接把 admin 置为停用，避开「最后一个管理员不能禁用」的守卫。
 	if err := db.Model(&database.User{}).Where("id = ?", 1).Update("status", 0).Error; err != nil {
 		t.Fatal(err)
 	}
-	_ = disabledToken
 
 	disabledResp := doJSON(r, "POST", "/api/auth/login", "", map[string]string{"username": "admin", "password": "secret123"})
 	missingResp := doJSON(r, "POST", "/api/auth/login", "", map[string]string{"username": "ghost", "password": "secret123"})
 
 	if disabledResp.Code != http.StatusUnauthorized || missingResp.Code != http.StatusUnauthorized {
-		t.Fatalf("both should return 401: disabled=%d missing=%d", disabledResp.Code, missingResp.Code)
+		t.Fatalf("两种情况都应返回 401：停用=%d 不存在=%d", disabledResp.Code, missingResp.Code)
 	}
 	disabledMsg := decode(t, disabledResp)["message"]
 	missingMsg := decode(t, missingResp)["message"]
-	if disabledMsg != missingMsg {
-		t.Fatalf("user enumeration leak: disabled=%q missing=%q (must match)", disabledMsg, missingMsg)
+
+	// 性质 2：密码正确 + 已停用 → 明确提示，能指导用户下一步
+	if !strings.Contains(fmt.Sprint(disabledMsg), "已被禁用") {
+		t.Fatalf("密码正确但被禁用时应提示可行动原因，实际 %q", disabledMsg)
+	}
+
+	// 性质 1：猜密码不得区分账号是否存在——三者提示必须逐字相同且不含「禁用」
+	guesses := []map[string]string{
+		{"username": "admin", "password": "wrong-password"}, // 存在但已停用，密码猜错
+		{"username": "ghost", "password": "wrong-password"}, // 不存在
+		{"username": "ghost", "password": "secret123"},      // 不存在，密码撞对了别人的口令
+	}
+	for i, in := range guesses {
+		w := doJSON(r, "POST", "/api/auth/login", "", in)
+		msg := fmt.Sprint(decode(t, w)["message"])
+		if w.Code != http.StatusUnauthorized {
+			t.Fatalf("第 %d 种猜测应返回 401，实际 %d", i, w.Code)
+		}
+		if msg != "用户名或密码错误" || strings.Contains(msg, "禁用") {
+			t.Fatalf("第 %d 种猜测泄露了账号状态：%q（应为通用提示）", i, msg)
+		}
+	}
+	if strings.Contains(fmt.Sprint(missingMsg), "禁用") {
+		t.Fatalf("不存在的账号不应出现禁用字样：%q", missingMsg)
 	}
 }
 
@@ -934,6 +990,19 @@ func TestUploadAndPathTraversal(t *testing.T) {
 	pngHeader := []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n', 0, 0, 0, 0}
 	if got := doUpload(r, token, "safe.png", pngHeader).Code; got != http.StatusOK {
 		t.Fatalf("valid PNG upload returned %d, want 200", got)
+	}
+
+	// 通用上传仅管理员可用，普通登录用户 403。
+	normalToken := registerUser(t, r, "ordinary", "secret123")
+	if got := doUpload(r, normalToken, "safe.png", pngHeader).Code; got != http.StatusForbidden {
+		t.Fatalf("ordinary user upload returned %d, want 403", got)
+	}
+
+	// 后端上限与前端一致：超过 2MiB 拒绝。
+	large := make([]byte, (2<<20)+1)
+	copy(large, pngHeader)
+	if got := doUpload(r, token, "large.png", large).Code; got != http.StatusBadRequest {
+		t.Fatalf("oversized upload returned %d, want 400", got)
 	}
 
 	// Plant a secret file outside the upload directory.

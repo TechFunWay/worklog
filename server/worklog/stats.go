@@ -36,6 +36,8 @@ type workerMonthly struct {
 	WorkerID           uint    `json:"worker_id"`
 	WorkerName         string  `json:"worker_name"`
 	Days               float64 `json:"days"`
+	WorkDays           float64 `json:"work_days"`
+	AttendDays         int     `json:"attend_days"`
 	Hours              float64 `json:"hours"`
 	Pieces             float64 `json:"pieces"`
 	WorkAmountCents    int64   `json:"work_amount_cents"`
@@ -44,6 +46,7 @@ type workerMonthly struct {
 	AdvanceCents       int64   `json:"advance_cents"`
 	PayableCents       int64   `json:"payable_cents"`
 	SettledAmountCents int64   `json:"settled_amount_cents"`
+	PhotoCheckinDays   int     `json:"photo_checkin_days,omitempty"`
 }
 
 func statsDashboard(db *gorm.DB) gin.HandlerFunc {
@@ -173,12 +176,22 @@ func statsMonthly(db *gorm.DB) gin.HandlerFunc {
 			WorkerID uint
 			Type     string
 			Total    float64
-			Amount   int64
-			Subsidy  int64
-			Deduct   int64
+			// ConvertedDays 小时折天记录的折合天数合计（其余类型为 0）。
+			ConvertedDays float64
+			SplitDays     float64
+			Amount        int64
+			Subsidy       int64
+			Deduct        int64
 		}
 		var sums []typeSum
-		if err := rq.Select("worker_id, type, COALESCE(SUM(CAST(quantity AS REAL)),0) AS total, COALESCE(SUM(amount_cents),0) AS amount, COALESCE(SUM(subsidy_cents),0) AS subsidy, COALESCE(SUM(deduct_cents),0) AS deduct").
+		if err := rq. // 折合天数用 SQL 现算（工时 ÷ 折算基数），不累加落库的近似值：
+			// 2/3 落库成 0.6667，3 条累加就变 2.0001，统计会飘。这里直接精确除。
+			Select("worker_id, type, COALESCE(SUM(CAST(quantity AS REAL)),0) AS total, " +
+				"COALESCE(SUM(CASE WHEN type = 'hour2day' AND CAST(hours_per_day AS REAL) > 0 " +
+				"THEN CAST(quantity AS REAL) / CAST(hours_per_day AS REAL) ELSE 0 END),0) AS converted_days, " +
+				"COALESCE(SUM(CASE WHEN type = 'hour2day_split' THEN total_days ELSE 0 END),0) AS split_days, " +
+				"COALESCE(SUM(amount_cents),0) AS amount, " +
+				"COALESCE(SUM(subsidy_cents),0) AS subsidy, COALESCE(SUM(deduct_cents),0) AS deduct").
 			Group("worker_id, type").Scan(&sums).Error; err != nil {
 			response.ErrorInternal(c, "统计失败")
 			return
@@ -204,7 +217,18 @@ func statsMonthly(db *gorm.DB) gin.HandlerFunc {
 			switch s.Type {
 			case TypeDay:
 				row.Days += s.Total
+				row.WorkDays += s.Total
 			case TypeHour:
+				row.Hours += s.Total
+			case TypeHour2Day:
+				// 折合天数并入 Days，原始工时另计 Hours：两者语义不同，
+				// 直接相加会重复计算（5 天 + 36 小时 ≠ 任何东西）。
+				row.Days += s.ConvertedDays
+				row.WorkDays += s.ConvertedDays
+				row.Hours += s.Total
+			case TypeHour2DaySplit:
+				row.Days += s.SplitDays
+				row.WorkDays += s.SplitDays
 				row.Hours += s.Total
 			case TypePiece:
 				row.Pieces += s.Total
@@ -222,6 +246,76 @@ func statsMonthly(db *gorm.DB) gin.HandlerFunc {
 				byWorker[a.WorkerID] = row
 			}
 			row.AdvanceCents += a.Total
+		}
+		pq := db.Where("user_id = ? AND status = ? AND date BETWEEN ? AND ?", uid, PhotoAttendanceConfirmed, start, end)
+		if teamID := photoTeamFilter(ac); teamID != nil {
+			pq = pq.Where("team_id = ?", *teamID)
+		}
+		if projectID == "none" {
+			pq = pq.Where("project_id IS NULL")
+		} else if projectID != "" {
+			pq = pq.Where("project_id = ?", projectID)
+		}
+		if sw, ok := ac.workerScope(); ok {
+			pq = pq.Where("worker_id = ?", sw)
+		}
+		var photoEntries []PhotoAttendanceEntry
+		if err := pq.Find(&photoEntries).Error; err != nil {
+			response.ErrorInternal(c, "统计失败")
+			return
+		}
+		var workDateRows []struct {
+			WorkerID uint
+			Date     string
+		}
+		// 出勤自然日必须单独起一条查询：上面的 rq 已经被 Select(...)+Group("worker_id, type")
+		// 污染，直接复用会把「多日」压成「每日一行」，attend_days 严重少算（v0.7.17 修复）。
+		dq := db.Model(&WorkRecord{}).Where("user_id = ? AND date BETWEEN ? AND ? AND status = ? AND type <> ?", uid, start, end, RecordStatusApproved, TypeRest)
+		if projectID != "" {
+			dq = dq.Where("project_id = ?", projectID)
+		}
+		if sw, ok := ac.workerScope(); ok {
+			dq = dq.Where("worker_id = ?", sw)
+		}
+		if err := dq.Select("DISTINCT worker_id, date").Scan(&workDateRows).Error; err != nil {
+			response.ErrorInternal(c, "统计失败")
+			return
+		}
+		workDates := make(map[uint]map[string]bool, len(workDateRows))
+		for _, r := range workDateRows {
+			if workDates[r.WorkerID] == nil {
+				workDates[r.WorkerID] = map[string]bool{}
+			}
+			workDates[r.WorkerID][r.Date] = true
+		}
+		photoDates := make(map[uint]map[string]bool)
+		for _, e := range photoEntries {
+			row := byWorker[e.WorkerID]
+			if row == nil {
+				row = &workerMonthly{WorkerID: e.WorkerID}
+				byWorker[e.WorkerID] = row
+			}
+			if photoDates[e.WorkerID] == nil {
+				photoDates[e.WorkerID] = map[string]bool{}
+			}
+			if photoDates[e.WorkerID][e.Date] {
+				continue
+			}
+			photoDates[e.WorkerID][e.Date] = true
+			row.PhotoCheckinDays++
+			if !workDates[e.WorkerID][e.Date] {
+				row.Days++
+			}
+		}
+		for id, row := range byWorker {
+			dates := map[string]bool{}
+			for d := range workDates[id] {
+				dates[d] = true
+			}
+			for d := range photoDates[id] {
+				dates[d] = true
+			}
+			row.AttendDays = len(dates)
 		}
 		// 填充姓名
 		ids := make([]uint, 0, len(byWorker))
@@ -333,15 +427,23 @@ func atoiDefault(s string, def int) int {
 // SubsidyCents / DeductCents 只给「这天为什么和 数量×单价 对不上」一个说法，
 // 不参与重算，前端要显示合计一律用 AmountCents。
 type attendanceCell struct {
-	Date         string  `json:"date"`
-	Days         float64 `json:"days"`
-	Hours        float64 `json:"hours"`
-	Pieces       float64 `json:"pieces"`
-	Rest         bool    `json:"rest"`
-	RecordCount  int     `json:"record_count"`
-	AmountCents  int64   `json:"amount_cents"`
-	SubsidyCents int64   `json:"subsidy_cents"`
-	DeductCents  int64   `json:"deduct_cents"`
+	Date         string   `json:"date"`
+	Days         float64  `json:"days"`
+	WorkDays     float64  `json:"work_days"`
+	Hours        float64  `json:"hours"`
+	Pieces       float64  `json:"pieces"`
+	Rest         bool     `json:"rest"`
+	RecordCount  int      `json:"record_count"`
+	AmountCents  int64    `json:"amount_cents"`
+	SubsidyCents int64    `json:"subsidy_cents"`
+	DeductCents  int64    `json:"deduct_cents"`
+	NormalDays   int64    `json:"normal_days"`
+	OvertimeDays int64    `json:"overtime_days"`
+	TotalDays    int64    `json:"total_days"`
+	HasWork      bool     `json:"has_work"`
+	PhotoCheckin bool     `json:"photo_checkin,omitempty"`
+	PhotoOnly    bool     `json:"photo_only"`
+	CheckinSlots []string `json:"checkin_slots,omitempty"`
 }
 
 // statsAttendance 考勤表：某工人某月的每日出勤汇总 + 月度合计。
@@ -380,7 +482,7 @@ func statsAttendance(db *gorm.DB) gin.HandlerFunc {
 			var w Worker
 			q := db.Where("user_id = ? AND status = ?", dsUID, "active")
 			if err := q.Order("name ASC").First(&w).Error; err != nil {
-				response.Success(c, gin.H{"worker": nil, "cells": []attendanceCell{}, "days": 0, "hours": 0, "pieces": 0, "rest_count": 0, "amount_cents": 0, "subsidy_cents": 0, "deduct_cents": 0, "project_id": pf.echoID()})
+				response.Success(c, gin.H{"worker": nil, "cells": []attendanceCell{}, "days": 0, "work_days": 0, "hours": 0, "pieces": 0, "rest_count": 0, "amount_cents": 0, "subsidy_cents": 0, "deduct_cents": 0, "project_id": pf.echoID()})
 				return
 			}
 			workerID = int(w.ID)
@@ -398,8 +500,13 @@ func statsAttendance(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorInternal(c, "查询失败")
 			return
 		}
+		photoEntries, err := loadPhotoAttendanceEntries(db, dsUID, start, end, pf, photoTeamFilter(ac), uint(workerID))
+		if err != nil {
+			response.ErrorInternal(c, "查询失败")
+			return
+		}
 		byDate := map[string]*attendanceCell{}
-		var totalDays, totalHours, totalPieces float64
+		var totalDays, totalWorkDays, totalHours, totalPieces float64
 		var restCount int
 		var totalAmount, totalSubsidy, totalDeduct int64
 		for _, r := range records {
@@ -421,18 +528,52 @@ func statsAttendance(db *gorm.DB) gin.HandlerFunc {
 				cell.Rest = true
 				continue
 			}
+			cell.HasWork = true
 			q := parseFloat(r.Quantity)
 			switch r.Type {
 			case TypeDay:
 				cell.Days += q
+				cell.WorkDays += q
 				totalDays += q
+				totalWorkDays += q
 			case TypeHour:
 				cell.Hours += q
+				totalHours += q
+			case TypeHour2Day:
+				cell.Days += parseFloat(r.ConvertedDays)
+				cell.WorkDays += parseFloat(r.ConvertedDays)
+				cell.Hours += q
+				totalDays += parseFloat(r.ConvertedDays)
+				totalWorkDays += parseFloat(r.ConvertedDays)
+				totalHours += q
+			case TypeHour2DaySplit:
+				cell.Days += float64(r.TotalDays)
+				cell.WorkDays += float64(r.TotalDays)
+				cell.NormalDays += r.NormalDays
+				cell.OvertimeDays += r.OvertimeDayCount
+				cell.TotalDays += r.TotalDays
+				cell.Hours += q
+				totalDays += float64(r.TotalDays)
+				totalWorkDays += float64(r.TotalDays)
 				totalHours += q
 			case TypePiece:
 				cell.Pieces += q
 				totalPieces += q
 			}
+		}
+		for _, e := range photoEntries {
+			cell := byDate[e.Date]
+			if cell == nil {
+				cell = &attendanceCell{Date: e.Date}
+				byDate[e.Date] = cell
+			}
+			if !cell.HasWork && !cell.PhotoCheckin {
+				cell.Days++
+				totalDays++
+			}
+			cell.PhotoCheckin = true
+			cell.PhotoOnly = !cell.HasWork
+			cell.CheckinSlots = appendUniqueString(cell.CheckinSlots, e.Slot)
 		}
 		for _, cell := range byDate {
 			if cell.Rest {
@@ -455,6 +596,7 @@ func statsAttendance(db *gorm.DB) gin.HandlerFunc {
 			"month":         month,
 			"project_id":    pf.echoID(),
 			"days":          totalDays,
+			"work_days":     totalWorkDays,
 			"hours":         totalHours,
 			"pieces":        totalPieces,
 			"rest_count":    restCount,

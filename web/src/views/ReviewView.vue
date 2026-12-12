@@ -333,6 +333,7 @@
           <button type="button" class="btn-ghost min-h-11 flex-1" :disabled="acting" @click="rejectOpen = false">取消</button>
           <button
             type="button"
+            data-modal-submit
             class="inline-flex min-h-11 flex-1 items-center justify-center gap-2 rounded-xl bg-destructive px-4 py-2.5 text-sm font-semibold text-white transition-all hover:brightness-110 active:scale-[0.98] disabled:pointer-events-none disabled:opacity-60"
             :disabled="acting"
             @click="submitReject"

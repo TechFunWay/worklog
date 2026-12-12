@@ -198,7 +198,9 @@
         </div>
         <div>
           <label class="block text-sm font-medium text-foreground mb-1.5">新密码</label>
-          <input v-model="resetNewPassword" type="password" placeholder="请输入新密码" class="input-field" @keyup.enter="confirmResetPassword" />
+          <!-- 回车由 Modal 统一处理（keydown 时点主操作按钮）；这里不再挂 keyup.enter，
+               否则同一次回车会被触发两遍（keydown 点一次、keyup 再调一次）。 -->
+          <input v-model="resetNewPassword" type="password" placeholder="请输入新密码" class="input-field" />
         </div>
         <div v-if="resetMsg" class="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-lg">{{ resetMsg }}</div>
         <div class="flex gap-3 pt-1">
@@ -402,11 +404,31 @@ function nextPage() {
   }
 }
 
-async function handleToggleStatus(user: any) {
-  try {
-    const res = await toggleUserStatus(user.id)
-    if (res.data?.code === 0) await loadUsers()
-  } catch {}
+// 禁用会立刻把对方踢下线，属于破坏性操作：与删除用户保持一致走美化确认框，
+// 并且失败必须可见（原来 catch 空吞，管理员点了没反应也不知道有没有生效）。
+function handleToggleStatus(user: any) {
+  const disabling = user.status === 1
+  askConfirm(
+    disabling ? '禁用用户' : '启用用户',
+    disabling
+      ? `确定禁用 ${user.username}？禁用后该账号立即无法登录，已登录的令牌同时失效。`
+      : `确定恢复启用 ${user.username}？启用后该账号可以重新登录。`,
+    async () => {
+      try {
+        const res = await toggleUserStatus(user.id)
+        if (res.data?.code === 0) {
+          await loadUsers()
+          toast(disabling ? '已禁用该用户' : '已启用该用户')
+        } else {
+          toast(res.data?.message || '操作失败，请稍后重试', 'error')
+        }
+      } catch (e: any) {
+        // 后端会给出具体原因（例如不能禁用自己的账号），必须原样显示，不能糊成一句「操作失败」
+        toast(e?.response?.data?.message || '操作失败，请稍后重试', 'error')
+      }
+    },
+    disabling ? '禁用' : '启用',
+  )
 }
 
 function handleDelete(user: any) {

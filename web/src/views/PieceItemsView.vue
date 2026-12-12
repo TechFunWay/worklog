@@ -2,15 +2,15 @@
   <div class="page-container animate-fade-in">
     <PageHeader title="计件项目" description="设置每个工种的计件单价，记计件工时自动带出">
       <template #actions>
-        <button class="btn-brand" @click="openForm()">添加计件项目</button>
+        <button v-if="isBoss" class="btn-brand" @click="openForm()">添加计件项目</button>
       </template>
     </PageHeader>
 
     <div class="surface rounded-2xl overflow-hidden">
       <div v-if="items.length === 0" class="empty-state"><p>还没有计件项目，如：砌砖（块）、扎钢筋（吨）、贴砖（平方）</p></div>
       <div v-else class="divide-y divide-border">
-        <div v-for="p in items" :key="p.id" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3">
-          <span class="w-10 h-10 rounded-xl bg-violet-400/15 text-violet-500 flex items-center justify-center text-lg shrink-0">📦</span>
+        <div v-for="p in items" :key="p.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
+          <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-violet-400/15 text-violet-500 flex items-center justify-center text-lg shrink-0">📦</span>
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-2">
               <span class="font-semibold text-foreground truncate">{{ p.name }}</span>
@@ -22,9 +22,9 @@
             </div>
           </div>
           <div class="flex gap-1.5 shrink-0">
-            <button class="btn-ghost !px-3 !py-2 text-xs" @click="openForm(p)">编辑</button>
-            <button class="btn-ghost !px-3 !py-2 text-xs" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
-            <button class="btn-ghost !px-3 !py-2 text-xs !text-red-500" @click="remove(p)">删除</button>
+            <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="openForm(p)">编辑</button>
+            <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
+            <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs !text-red-500" @click="remove(p)">删除</button>
           </div>
         </div>
       </div>
@@ -63,13 +63,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { useWorklogStore } from '../stores/worklog'
+import { computed, ref, onMounted } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
 import { listPieceItems, createPieceItem, updatePieceItem, deletePieceItem, type PieceItem } from '../api/worklog'
 import { fmtMoney, yuanToCents, centsToYuanInput } from '../utils/format'
+
+const store = useWorklogStore()
+const isBoss = computed(() => store.isBoss)
 
 const items = ref<PieceItem[]>([])
 const formOpen = ref(false)

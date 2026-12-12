@@ -51,13 +51,33 @@ export interface PieceItem {
 
 export interface WorkRecord {
   id?: number
+  updated_at?: string
   worker_id: number
   project_id?: number | null
   piece_item_id?: number | null
   date: string
-  type: 'day' | 'hour' | 'piece' | 'rest'
+  type: 'day' | 'hour' | 'hour2day' | 'hour2day_split' | 'piece' | 'rest'
   quantity: string
   unit_price_cents: number
+  // 小时折天（hour2day）：数量是原始工时，单价是日单价；
+  // converted_days 由服务端按班次折算基数算好返回，前端只展示不重算。
+  shift_rule_id?: number | null
+  shift_rule_name?: string
+  hours_per_day?: string
+  converted_days?: string
+  overtime_hours?: string
+  overtime_days?: string
+  overtime_multiplier?: string
+  normal_hours?: string
+  normal_hours_per_day?: string
+  overtime_hours_per_day?: string
+  normal_days?: number
+  overtime_day_count?: number
+  total_days?: number
+  rounding_mode?: 'ceil' | 'floor' | 'round'
+  rule_id?: number
+  rule_version?: number
+  rule_snapshot?: string
   // 纯工钱 = 数量 × 单价（分）。amount_cents 是全应用唯一金额真相，
   // 补贴与扣款已在服务端并进去：amount_cents = wage + subsidy - deduct。
   wage_cents?: number
@@ -159,6 +179,7 @@ export interface SettlementDetailRecord {
   type: string
   type_label: string
   quantity: string
+  converted_days?: string
   unit_price_cents: number
   amount_cents: number
   wage_cents?: number
@@ -169,6 +190,12 @@ export interface SettlementDetailRecord {
   piece_name?: string
   piece_unit?: string
   note?: string
+  normal_hours?: string
+  overtime_hours?: string
+  normal_days?: number
+  overtime_days?: number
+  total_days?: number
+  rounding_mode?: 'ceil' | 'floor' | 'round'
 }
 // 快照里的一行借支：project_name 是 v0.6.0 新增（历史工资条显示当时的工地名）
 export interface SettlementDetailAdvance {
@@ -262,9 +289,15 @@ export interface RecordInput {
   project_id?: number | null
   piece_item_id?: number | null
   date: string
-  type: 'day' | 'hour' | 'piece' | 'rest'
-  quantity: string
+  type: 'day' | 'hour' | 'hour2day' | 'hour2day_split' | 'piece' | 'rest'
+  quantity?: string
+  normal_hours?: string
+  overtime_hours?: string
   unit_price_cents?: number
+  // 小时折天必填：班次规则 ID，服务端据此算折合天数与工钱。
+  shift_rule_id?: number | null
+  rule_id?: number | null
+  expected_updated_at?: string
   // 补贴/扣款（v0.6.0，单位分）：省略或 null = 服务端按默认链带出（扣款不自动带，等价 0）；
   // 传 0 = 明确不要补贴。员工角色由服务端强制清零，前端不显示输入框。
   subsidy_cents?: number | null
@@ -280,7 +313,7 @@ export const recordsByDate = (date: string, projectId?: number | 'none') =>
   })
 export const listRecords = (params?: Record<string, unknown>) => request.get('/api/worklog/records/list', { params })
 export const createRecord = (data: RecordInput) => request.post('/api/worklog/records', data)
-export const updateRecord = (id: number, data: WorkRecord) => request.put(`/api/worklog/records/${id}`, data)
+export const updateRecord = (id: number, data: RecordInput) => request.put(`/api/worklog/records/${id}`, data)
 export const deleteRecord = (id: number) => request.delete(`/api/worklog/records/${id}`)
 
 // ---- 生效单价 ----
@@ -446,6 +479,8 @@ export interface MonthlyStatRow {
   worker_id: number
   worker_name: string
   days: number
+  work_days: number
+  attend_days: number
   hours: number
   pieces: number
   work_amount_cents: number
@@ -521,6 +556,13 @@ export const fsList = (path?: string) => request.get('/api/worklog/fs/list', { p
 export const fsMkdir = (path: string, name: string) => request.post('/api/worklog/fs/mkdir', { path, name })
 export const runAutoExportNow = (scope?: string) =>
   request.post('/api/worklog/auto-export/run', null, { params: scope ? { scope } : undefined })
+
+// ---- 应用图标上传 ----
+export const uploadAppIcon = (file: File) => {
+  const form = new FormData()
+  form.append('file', file)
+  return request.post('/api/upload', form)
+}
 
 // ---- NAS 导出 ----
 // 把考勤表（Excel / 图片）保存到服务端导出目录，管理员可在「系统配置 → 导出目录」
@@ -670,6 +712,128 @@ export const addTeamMember = (data: {
   daily_wage_cents?: number
   hourly_wage_cents?: number
 }) => request.post('/api/worklog/team/members', data)
+// 搜索可邀请加入班组的系统用户（老板用）：按用户名模糊匹配，
+// 返回 joined_team 表示该用户已在某个班组，前端据此禁用邀请按钮。
+export interface InviteUserRow {
+  id: number
+  username: string
+  status: number
+  joined_team?: string
+}
+export const searchInviteUsers = (params: { team_id: number; q: string }) =>
+  request.get('/api/worklog/team/invite-users', { params })
+
+// ---- 拍照考勤（浏览器本地人脸识别，只上传确认名单）----
+export interface PhotoAttendanceEntry {
+  id: number
+  session_id: number
+  worker_id: number
+  worker_name?: string
+  project_id?: number | null
+  date: string
+  slot: string
+  status: 'confirmed' | 'revoked'
+}
+
+export interface PhotoAttendanceSession {
+  id: number
+  team_id?: number | null
+  project_id?: number | null
+  date: string
+  slot: string
+  slot_label?: string
+  worker_ids: string
+  note?: string
+  status: 'confirmed' | 'revoked'
+  created_by: number
+  created_at: string
+  entries?: PhotoAttendanceEntry[]
+}
+
+export const listPhotoAttendanceSessions = (params: { date: string; project_id?: number | 'none' }) =>
+  request.get('/api/worklog/attendance/photo/sessions', { params })
+
+export const confirmPhotoAttendance = (data: {
+  idempotency_key: string
+  date: string
+  slot: string
+  project_id?: number | null
+  worker_ids: number[]
+  note?: string
+}) => request.post('/api/worklog/attendance/photo/confirm', data)
+
+export const revokePhotoAttendanceSession = (id: number) =>
+  request.post(`/api/worklog/attendance/photo/sessions/${id}/revoke`)
+
+
+// ---- 考勤申诉/更正 ----
+export interface AttendanceAppeal {
+  id: number
+  worker_id: number
+  worker_name?: string
+  project_id?: number | null
+  project_name?: string
+  date: string
+  slot: string
+  slot_label?: string
+  session_id?: number | null
+  category: string
+  content: string
+  status: 'pending' | 'approved' | 'rejected'
+  created_by: number
+  reviewed_by?: number | null
+  reviewer_name?: string
+  reviewed_at?: string | null
+  review_note?: string
+  created_at: string
+}
+
+export interface AttendanceAppealSlot {
+  id: string
+  name: string
+  start_time: string
+  end_time: string
+}
+
+export const getAttendanceAppealSlots = (params: { date: string; project_id?: number; worker_id?: number }) =>
+  request.get('/api/worklog/attendance/appeals/slots', { params })
+
+export const listAttendanceAppeals = (params?: { status?: string; date?: string }) =>
+  request.get('/api/worklog/attendance/appeals', { params })
+
+export const createAttendanceAppeal = (data: {
+  worker_id?: number
+  project_id?: number | null
+  date: string
+  slot?: string
+  session_id?: number | null
+  category: string
+  content: string
+}) => request.post('/api/worklog/attendance/appeals', data)
+
+export const reviewAttendanceAppeal = (id: number, action: 'approve' | 'reject', note: string) =>
+  request.post(`/api/worklog/attendance/appeals/${id}/review`, { action, note })
+// ---- 班次规则（小时折天）----
+// 记工类型 hour2day：数量填工时，单价用日单价，
+// 工钱 = (工时 ÷ hours_per_day) × 日单价。
+export interface ShiftRule {
+  id: number
+  name: string
+  hours_per_day: string
+  start_time: string
+  end_time: string
+  overtime_after_hours: string
+  overtime_multiplier: string
+  overtime_hours_per_day?: string
+  rounding_mode?: 'ceil' | 'floor' | 'round'
+  enabled: boolean
+  sort_order: number
+}
+export const listShiftRules = () => request.get('/api/worklog/shift-rules')
+export const createShiftRule = (data: Partial<ShiftRule>) => request.post('/api/worklog/shift-rules', data)
+export const updateShiftRule = (id: number, data: Partial<ShiftRule>) => request.put(`/api/worklog/shift-rules/${id}`, data)
+export const deleteShiftRule = (id: number) => request.delete(`/api/worklog/shift-rules/${id}`)
+
 export const updateMemberRole = (id: number, role: 'leader' | 'worker') => request.put(`/api/worklog/team/members/${id}/role`, { role })
 export const updateMemberWage = (id: number, data: { daily_wage_cents: number; hourly_wage_cents: number }) =>
   request.put(`/api/worklog/team/members/${id}/wage`, data)
@@ -681,11 +845,19 @@ export const disbandTeam = () => request.delete('/api/worklog/team')
 export interface AttendanceCell {
   date: string
   days: number
+  work_days: number
   hours: number
   pieces: number
   rest: boolean
   record_count: number
   amount_cents: number
+  normal_days: number
+  overtime_days: number
+  total_days: number
+  has_work: boolean
+  photo_only: boolean
+  photo_checkin?: boolean
+  checkin_slots?: string[]
 }
 export interface AttendanceData {
   worker: Worker | null
@@ -694,6 +866,7 @@ export interface AttendanceData {
   // 工地筛选回显：null = 全部工地或未分工地（未分工地时记录已按 IS NULL 过滤）
   project_id?: number | null
   days: number
+  work_days: number
   hours: number
   pieces: number
   rest_count: number
@@ -708,11 +881,13 @@ export interface AttendanceRangeRow {
   worker_name: string
   attend_days: number
   days: number
+  work_days: number
   hours: number
   pieces: number
   rest_count: number
   amount_cents: number
   record_count: number
+  photo_checkin_days?: number
 }
 export interface AttendanceRangeData {
   start: string
@@ -730,21 +905,31 @@ export const getAttendanceRange = (params: Record<string, unknown>) =>
 export interface AttendanceGridCell {
   date: string
   days: number
+  work_days: number
   hours: number
   pieces: number
   rest: boolean
   amount_cents: number
   record_count: number
   notes?: string[]
+  normal_days: number
+  overtime_days: number
+  total_days: number
+  has_work: boolean
+  photo_only: boolean
+  photo_checkin?: boolean
+  checkin_slots?: string[]
 }
 export interface AttendanceGridTotals {
   attend_days: number
   days: number
+  work_days: number
   hours: number
   pieces: number
   rest_count: number
   amount_cents: number
   record_count: number
+  photo_checkin_days?: number
 }
 export interface AttendanceGridWorker {
   worker_id: number
@@ -774,6 +959,7 @@ export interface ReconcileItem {
   type: string
   type_label: string
   quantity: string
+  converted_days?: number
   unit_price_cents: number
   amount_cents: number
   project_name?: string
@@ -781,6 +967,12 @@ export interface ReconcileItem {
   piece_unit?: string
   note?: string
   rest: boolean
+  normal_hours?: string
+  overtime_hours?: string
+  normal_days?: number
+  overtime_days?: number
+  total_days?: number
+  rounding_mode?: 'ceil' | 'floor' | 'round'
 }
 export interface ReconcileData {
   worker: Worker

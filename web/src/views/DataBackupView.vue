@@ -41,10 +41,12 @@
             <p class="text-xs text-muted-foreground leading-relaxed">
               上传此前下载的 .db 备份覆盖当前全部数据；恢复前会先把当前数据自动另存一份快照，恢复后服务自动重启。
             </p>
-            <label class="btn-ghost w-full !justify-start cursor-pointer">
+            <!-- 原生 label+file 组合在键盘上不可达（label 不可聚焦，input 被 hidden 掉）。
+                 改成显式 button 触发同一个 input，键盘/读屏都能走到。 -->
+            <button type="button" class="btn-ghost w-full !justify-start cursor-pointer" @click="fileInput?.click()">
               📎 {{ restoreFile ? restoreFile.name : '选择备份文件（.db）' }}
-              <input type="file" accept=".db,.sqlite,.sqlite3" class="hidden" @change="onFileChange" />
-            </label>
+            </button>
+            <input ref="fileInput" type="file" accept=".db,.sqlite,.sqlite3" class="hidden" @change="onFileChange" />
             <button
               class="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-red-500/90 hover:bg-red-500 text-white text-sm font-semibold transition-all disabled:opacity-50 disabled:pointer-events-none"
               :disabled="!restoreFile"
@@ -54,7 +56,12 @@
             </button>
           </div>
         </template>
-        <div v-else class="empty-state"><p>该功能仅管理员可用</p></div>
+        <div v-else class="empty-state">
+          <p>数据库快照与恢复仅管理员可用</p>
+          <p class="mt-1 text-xs text-muted-foreground">
+            你仍可以在上方「全部数据备份（JSON）」导出并保存自己的全部业务数据，用于留档或查看；\n            该 JSON 不能直接导入恢复，换机迁移请让管理员用数据库快照（.db）恢复。
+          </p>
+        </div>
         <div class="mt-4 rounded-xl bg-muted p-4 text-xs text-muted-foreground leading-relaxed">
           <p class="font-semibold text-foreground mb-1">💡 提示</p>
           数据库文件位于服务端 <code class="px-1 rounded bg-border/50">data/db/worklog.db</code>，
@@ -95,6 +102,7 @@ const toastMsg = ref('')
 const toastType = ref<'success' | 'error'>('success')
 
 const downloading = ref(false)
+const fileInput = ref<HTMLInputElement | null>(null)
 const restoreFile = ref<File | null>(null)
 const showConfirm = ref(false)
 const uploading = ref(false)

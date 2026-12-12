@@ -112,6 +112,55 @@
         </div>
       </div>
 
+      <!-- 邀请成员：老板可直接搜索系统用户加入，不必再走邀请码 -->
+      <div v-if="detail.is_owner" class="surface rounded-2xl p-3.5 sm:p-5 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-sm font-bold text-foreground">邀请成员</div>
+            <div class="text-[11px] leading-relaxed text-muted-foreground sm:text-xs">搜索系统里已有的账号，直接加入本班组；也可以继续用邀请码。</div>
+          </div>
+          <button class="btn-ghost !px-3 min-h-11 text-xs shrink-0" @click="toggleInvitePanel">
+            {{ inviteOpen ? '收起' : '搜索用户' }}
+          </button>
+        </div>
+        <div v-if="inviteOpen" class="space-y-2">
+          <div class="flex flex-wrap items-center gap-2">
+            <input
+              v-model="inviteQuery"
+              class="input-field flex-1 min-w-0"
+              placeholder="输入用户名搜索，如 zhangsan"
+              @input="onInviteInput"
+              @keydown.enter.prevent="doInviteSearch"
+            />
+            <button class="btn-brand !px-3 min-h-11 text-xs shrink-0" :disabled="inviteSearching" @click="doInviteSearch">
+              {{ inviteSearching ? '搜索中…' : '搜索' }}
+            </button>
+          </div>
+          <div v-if="inviteRows.length > 0" class="rounded-xl border border-border divide-y divide-border overflow-hidden">
+            <div v-for="u in inviteRows" :key="u.id" class="flex items-center justify-between gap-2 px-3 py-2">
+              <div class="min-w-0">
+                <div class="truncate text-sm font-medium text-foreground">{{ u.username }}</div>
+                <div class="text-[11px] text-muted-foreground">
+                  <span v-if="u.joined_team">已在「{{ u.joined_team }}」</span>
+                  <span v-else-if="u.status !== 1">账号已禁用</span>
+                  <span v-else>可邀请</span>
+                </div>
+              </div>
+              <button
+                class="btn-ghost !px-3 min-h-11 text-xs shrink-0"
+                :disabled="!!u.joined_team || u.status !== 1 || invitingId === u.id"
+                @click="inviteUser(u)"
+              >
+                {{ invitingId === u.id ? '邀请中…' : (u.joined_team || u.status !== 1 ? '不可邀请' : '邀请加入') }}
+              </button>
+            </div>
+          </div>
+          <p v-else-if="inviteSearched && !inviteSearching" class="py-3 text-center text-xs text-muted-foreground">
+            没找到匹配的用户，换个用户名再试
+          </p>
+        </div>
+      </div>
+
       <!-- 成员列表：手机与桌面都用卡片行，操作按钮第一屏内联可见 -->
       <div class="surface rounded-2xl overflow-hidden">
         <div class="px-4 sm:px-5 py-3 border-b border-border text-sm font-bold text-foreground">成员（{{ detail.members.length }}）</div>
@@ -220,8 +269,8 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
 import {
   createTeam, joinTeam, updateMemberRole, removeMember, leaveTeam, deleteTeam,
-  listTeams, getTeamInfo, updateTeam, updateMemberWage,
-  type TeamCard, type TeamDetail, type TeamMemberInfo,
+  listTeams, getTeamInfo, updateTeam, updateMemberWage, addTeamMember, searchInviteUsers,
+  type TeamCard, type TeamDetail, type TeamMemberInfo, type InviteUserRow,
 } from '../api/worklog'
 import { useWorklogStore } from '../stores/worklog'
 
@@ -252,6 +301,15 @@ const wageOpen = ref(false)
 const wageMember = ref<TeamMemberInfo | null>(null)
 const wageDaily = ref('')
 const wageHourly = ref('')
+
+// 搜索邀请：老板直接按用户名搜系统用户加入班组
+const inviteOpen = ref(false)
+const inviteQuery = ref('')
+const inviteRows = ref<InviteUserRow[]>([])
+const inviteSearching = ref(false)
+const inviteSearched = ref(false)
+const invitingId = ref<number | null>(null)
+let inviteTimer: ReturnType<typeof setTimeout> | null = null
 
 function toast(msg: string, type: 'success' | 'error' = 'success') {
   toastMsg.value = msg
@@ -427,6 +485,71 @@ async function saveEditTeam() {
     toast(e.response?.data?.message || '保存失败', 'error')
   } finally {
     saving.value = false
+  }
+}
+
+// ---- 搜索邀请 ----
+function toggleInvitePanel() {
+  inviteOpen.value = !inviteOpen.value
+  if (!inviteOpen.value) {
+    inviteRows.value = []
+    inviteSearched.value = false
+  }
+}
+
+// 输入防抖 300ms，避免每敲一个字就打一次接口
+function onInviteInput() {
+  if (inviteTimer) clearTimeout(inviteTimer)
+  inviteTimer = setTimeout(() => { void doInviteSearch() }, 300)
+}
+
+async function doInviteSearch() {
+  const q = inviteQuery.value.trim()
+  if (!q || !selectedTeamID.value) {
+    inviteRows.value = []
+    inviteSearched.value = false
+    return
+  }
+  inviteSearching.value = true
+  try {
+    const res = await searchInviteUsers({ team_id: selectedTeamID.value, q })
+    if (res.data?.code === 0) {
+      inviteRows.value = (res.data.data?.users || []) as InviteUserRow[]
+      inviteSearched.value = true
+    } else {
+      toast(res.data?.message || '搜索失败', 'error')
+    }
+  } catch (e: any) {
+    toast(e.response?.data?.message || '搜索失败', 'error')
+  } finally {
+    inviteSearching.value = false
+  }
+}
+
+async function inviteUser(u: InviteUserRow) {
+  if (!selectedTeamID.value || invitingId.value) return
+  invitingId.value = u.id
+  try {
+    const res = await addTeamMember({
+      team_id: selectedTeamID.value,
+      user_id: u.id,
+      role: 'worker',
+      worker_name: u.username,
+    })
+    if (res.data?.code === 0) {
+      toast(`已邀请 ${u.username} 加入班组`)
+      inviteQuery.value = ''
+      inviteRows.value = []
+      inviteSearched.value = false
+      await loadDetail()
+      await load()
+    } else {
+      toast(res.data?.message || '邀请失败', 'error')
+    }
+  } catch (e: any) {
+    toast(e.response?.data?.message || '邀请失败', 'error')
+  } finally {
+    invitingId.value = null
   }
 }
 

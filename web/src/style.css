@@ -91,39 +91,102 @@ body {
     @apply bg-surface/90 dark:bg-surface/70 backdrop-blur-xl border border-border shadow-card;
   }
 
+  /* 弹窗容器（Modal / ConfirmDialog / QrcodeDialog / SupportModal 共用）。
+     暗色主题下 surface 与 background 的对比度只有 1.08，几乎同色，只有一层
+     shadow-xl 根本看不出边界。这里统一补一圈比 surface 亮一档的边框，
+     并加深外阴影，暗色下弹窗边缘才立得起来。 */
+  .dialog-panel {
+    @apply bg-surface text-foreground shadow-xl border border-border;
+    /* 暗色：边框提到 gray-600 一档，阴影更黑更实，避免与背景糊在一起 */
+    @apply dark:border-gray-600 dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.75),0_0_0_1px_rgba(255,255,255,0.06)];
+  }
+
+  /* 手机端一律紧凑（2026-11-28 用户定调，全应用通用）：
+     手机屏就这么点大，按钮/表单/卡片的大内边距与大字号会把一屏的可用内容
+     吃掉。所以基类按**手机优先**给紧凑值，桌面再用 sm: 放回去 —— 不是反过来。
+     实测收益：按钮 40px → 34px、卡片行高降约 1/4，375×667 一屏多出 1~2 条。 */
+
   /* Primary brand button — `bg-brand-gradient` is already var-driven in
      tailwind.config so swapping the brand CSS variables reskins this. */
+  /* 表单分组卡片：弹窗里一组相关字段包成一张浅色小卡片，
+     带左侧色条与组标题，组与组之间留明显间距，避免整块表单糊成一片。
+     手机端内边距紧凑，桌面放宽。 */
+  .group-card {
+    @apply rounded-xl border border-border/70 bg-muted/40 px-2.5 py-1.5 space-y-1;
+    @apply dark:border-border/60 dark:bg-surface/40;
+    @apply sm:rounded-2xl sm:px-4 sm:py-3 sm:space-y-2.5;
+  }
+
+  .group-title {
+    @apply flex items-center gap-1.5 text-[11px] font-bold text-muted-foreground;
+    @apply sm:gap-2 sm:text-xs;
+  }
+
+  .group-dot {
+    @apply inline-block h-1.5 w-1.5 shrink-0 rounded-full;
+    @apply sm:h-2 sm:w-2;
+  }
+
   .btn-brand {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-brand-gradient text-white text-sm font-semibold shadow-glow hover:brightness-110 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none transition-all;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-brand-gradient text-white text-[13px] font-semibold shadow-glow hover:brightness-110 active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none transition-all;
+    @apply sm:gap-2 sm:px-4 sm:py-2.5 sm:rounded-xl sm:text-sm;
   }
 
   .btn-ghost {
-    @apply inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium text-foreground bg-surface/70 dark:bg-surface/5 border border-border hover:bg-surface dark:hover:bg-surface/10 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none transition-all;
+    @apply inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg text-[13px] font-medium text-foreground bg-surface/70 dark:bg-surface/5 border border-border hover:bg-surface dark:hover:bg-surface/10 active:scale-[0.98] disabled:opacity-50 disabled:pointer-events-none transition-all;
+    @apply sm:gap-2 sm:px-4 sm:py-2.5 sm:rounded-xl sm:text-sm;
   }
 
+  /* 输入框字号必须 ≥16px（iOS/WebView 聚焦会放大整页），所以手机端只收内边距、
+     不收字号；桌面再回到 text-sm。 */
   .input-field {
-    @apply w-full px-4 py-2.5 rounded-xl border border-input bg-surface/80 dark:bg-surface/5 text-foreground placeholder-muted-foreground focus:ring-4 focus:ring-brand-500/15 focus:border-brand-500 outline-none transition-all;
+    @apply w-full px-3 py-2 rounded-lg border border-input bg-surface/80 dark:bg-surface/5 text-base text-foreground placeholder-muted-foreground focus:ring-4 focus:ring-brand-500/15 focus:border-brand-500 outline-none transition-all;
+    @apply sm:px-4 sm:py-2.5 sm:rounded-xl sm:text-sm;
+  }
+
+  /* 键盘焦点环：只有 Tab 走到的元素才显示（:focus-visible），鼠标点击不出现，
+     所以不影响现有观感。按钮类控件以前只有浏览器默认的 auto 轮廓（在渐变底上
+     几乎看不见），统一换成品牌色环；鼠标/触摸用户完全无感。 */
+  button:focus-visible,
+  [role="button"]:focus-visible,
+  [role="switch"]:focus-visible,
+  a:focus-visible {
+    outline: 2px solid rgb(var(--color-brand-500));
+    outline-offset: 2px;
+  }
+
+  /* 原生日期选择器的小日历图标在暗黑主题下默认是黑色，贴在深色输入框上几乎看不见。
+     WebKit/Blink 用反色兜底；点击区域也保持可见。 */
+  input[type="date"]::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.7;
+  }
+  .dark input[type="date"]::-webkit-calendar-picker-indicator {
+    filter: invert(1) grayscale(1) brightness(1.35);
+    opacity: 0.85;
   }
 
   .badge {
-    @apply inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-full;
+    @apply inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-0.5 rounded-full;
+    @apply sm:text-xs sm:px-2.5 sm:py-1;
   }
 
   /* Page-level container — uses the full available width so authenticated
      views (especially tables) don't waste space once a sidebar is present.
      Mobile keeps a tighter vertical rhythm: space is scarce on phones. */
   .page-container {
-    @apply w-full space-y-4 sm:space-y-6;
+    @apply w-full space-y-3 sm:space-y-6;
   }
 
   /* Empty-state placeholder used across list views. */
   .empty-state {
-    @apply py-9 px-4 text-center text-sm text-muted-foreground;
+    @apply py-6 px-3 text-[13px] text-center text-muted-foreground sm:py-9 sm:px-4 sm:text-sm;
   }
 
   /* Premium gradient button with a light sweep on hover */
   .btn-premium {
-    @apply relative overflow-hidden w-full py-3 px-4 rounded-xl bg-brand-gradient text-white font-semibold shadow-glow active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2;
+    @apply relative overflow-hidden w-full py-2.5 px-4 rounded-xl bg-brand-gradient text-white text-[15px] font-semibold shadow-glow active:scale-[0.98] disabled:opacity-60 disabled:pointer-events-none transition-all flex items-center justify-center gap-2;
+    @apply sm:py-3 sm:text-base;
   }
   .btn-premium::after {
     content: '';

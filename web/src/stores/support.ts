@@ -3,44 +3,62 @@ import { ref } from 'vue'
 import { getVersion } from '../api/config'
 import { donateSupport } from '../api/system'
 
-// 赞赏支持的全局状态。
-//
-// 提示频次（与家族其他应用一致）：
-// - 应用每次启动后，管理员首次进入 1.5s 后弹一次；
-// - 点【暂不支持】/关闭后，本次运行内不再弹，应用重启后再次提示；
-// - 【已支持】上报成功后本版本内不再提示。
-// 「本次运行」由后端 /api/version 返回的 startedAt 区分：刷新页面不重置，
-// 应用重启后 startedAt 变化，弹窗会再次出现。
-//
-// 按版本提示：支持记录按版本号记忆（donate_supported_version）。
-// 应用升级到新版本后，即使旧版本支持过，也会重新出现横幅并再次弹窗提醒，
-// 每个新版本都重来一次；「已支持」上报成功后本版本内停止提示。
-//
-// 赞赏横幅常驻展示（关闭不持久化）：点击关闭后刷新浏览器会再次出现，
-// 直到用户支持过当前版本才隐藏。
-//
-// 赞赏完全自愿：不赞赏不影响任何功能。
-
-const KEY_SUPPORTED_VERSION = 'donate_supported_version'
-const KEY_DISMISSED_START = 'donate_dismissed_start'
+// 只有“已支持”永久抑制自动提示；暂不支持/关闭只抑制当前版本。
+// 所有键都带 worklog 前缀，避免飞牛网关同源下与兄弟应用串扰。
+const KEY_SUPPORTED_VERSION = 'worklog.donate_supported_version'
+const LEGACY_KEY_SUPPORTED = 'worklog.donate_supported'
+const KEY_AUTO_PROMPT_VERSION = 'worklog.donate_auto_prompt_version'
+const KEY_BANNER_DISMISSED_VERSION = 'worklog.donate_banner_dismissed_version'
 
 function lsGet(key: string): string | null {
-  try {
-    return localStorage.getItem(key)
-  } catch {
-    return null
-  }
+  try { return localStorage.getItem(key) } catch { return null }
 }
 
 function lsSet(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value)
-  } catch {
-    /* 隐私模式下不可用，忽略 */
-  }
+  try { localStorage.setItem(key, value) } catch { /* 隐私模式下不可用，忽略 */ }
 }
 
-/** 当前版本是否已支持过（支持记录按版本号记忆）。 */
+function lsRemove(key: string) {
+  try { localStorage.removeItem(key) } catch { /* 隐私模式下不可用，忽略 */ }
+}
+
+function markSupported(version: string) {
+  // 版本接口失败时也用永久键挡住自动提示；拿到版本后 init 会补写真实版本。
+  lsSet(KEY_SUPPORTED_VERSION, version || 'unknown')
+  lsRemove(LEGACY_KEY_SUPPORTED)
+}
+
+function hasSupported(): boolean {
+  return !!lsGet(KEY_SUPPORTED_VERSION)
+}
+
+/** 只迁移可证明属于 worklog 的旧键；裸键不信任、不删除。 */
+function migrateLegacySupported(version: string): string {
+  const current = lsGet(KEY_SUPPORTED_VERSION) || ''
+  if (current) {
+    lsRemove(LEGACY_KEY_SUPPORTED)
+    if (current === 'unknown' && version) {
+      lsSet(KEY_SUPPORTED_VERSION, version)
+      return version
+    }
+    return current
+  }
+  if (lsGet(LEGACY_KEY_SUPPORTED) === '1' && version) {
+    lsSet(KEY_SUPPORTED_VERSION, version)
+    lsRemove(LEGACY_KEY_SUPPORTED)
+    return version
+  }
+  return ''
+}
+
+function shouldAutoPrompt(version: string): boolean {
+  return !!version && !hasSupported() && lsGet(KEY_AUTO_PROMPT_VERSION) !== version
+}
+
+function markVersionPrompted(version: string) {
+  if (version) lsSet(KEY_AUTO_PROMPT_VERSION, version)
+}
+
 function isSupportedFor(appVersion: string, storedVersion: string | null): boolean {
   if (!storedVersion || !appVersion) return false
   return storedVersion === appVersion
@@ -50,126 +68,102 @@ export const useSupportStore = defineStore('support', () => {
   const show = ref(false)
   const sending = ref(false)
   const errorText = ref('')
-
-  // 服务端运行标识：版本号与本次运行时间
   const appVersion = ref('')
-  const serverStartedAt = ref('')
-
-  // 记忆的版本号：最近一次「已支持」上报成功时的应用版本
   const supportedVersion = ref(lsGet(KEY_SUPPORTED_VERSION) || '')
-  // 当前版本是否已支持
   const donateSupported = ref(false)
-
-  // 顶部横幅：班组长（老板）与系统管理员可见（工人登录不提示）；
-  // 关闭不持久化，刷新后再次出现；支持过当前版本后隐藏，
-  // 升级到新版本后再次出现
   const bannerVisible = ref(false)
 
-  /** 登录后调用：确定版本/运行标识并调度提示（仅班组长/管理员；
-   *  调用方负责先按角色判断再调用）。
-   *  已拿到 /api/version 结果的调用方可以直接传入，避免重复请求。 */
-  async function init(isAdmin: boolean, info?: { version?: string; startedAt?: string }) {
+  async function init(isAdmin: boolean, info?: { version?: string }) {
     if (!isAdmin) return
     if (info) {
       appVersion.value = info.version || ''
-      serverStartedAt.value = info.startedAt || ''
     } else {
       try {
         const res = await getVersion()
         if (res.data?.code === 0 && res.data.data) {
           appVersion.value = res.data.data.version || ''
-          serverStartedAt.value = res.data.data.startedAt || ''
         }
-      } catch {
-        /* 版本接口失败不影响使用 */
-      }
+      } catch { /* 版本接口失败不影响使用 */ }
     }
 
+    supportedVersion.value = migrateLegacySupported(appVersion.value) || supportedVersion.value
     refreshSupported()
-
-    if (!donateSupported.value) {
-      // 延迟弹出，避免与其他弹窗叠加；读取不到 startedAt 时仍按
-      // 「本次运行」处理（刷新页面会重新弹出，属可接受的降级）。
-      setTimeout(scheduleModal, 1500)
-      maybeShowBanner()
-    }
+    maybeShowBanner()
+    if (shouldAutoPrompt(appVersion.value)) setTimeout(scheduleModal, 1500)
   }
 
-  /** 版本或支持记录变化后重新计算「当前版本是否已支持」。 */
   function refreshSupported() {
     donateSupported.value = isSupportedFor(appVersion.value, supportedVersion.value || null)
   }
 
-  function scheduleModal() {
-    if (donateSupported.value) return
-    if (serverStartedAt.value && lsGet(KEY_DISMISSED_START) === serverStartedAt.value) return
+  function maybeShowBanner() {
+    const dismissedVersion = lsGet(KEY_BANNER_DISMISSED_VERSION)
+    bannerVisible.value = !donateSupported.value &&
+      (!appVersion.value || dismissedVersion !== appVersion.value)
+  }
+
+  function scheduleModal(attempt = 0) {
+    if (!shouldAutoPrompt(appVersion.value)) return
+    // 已有其它弹窗（安全问题、记工、导入等）时不要叠上去，等用户关掉再弹；
+    // 重试期间不写版本标记，避免「等了 20 次却再也不弹」。
+    if (document.querySelector('[role="dialog"], .dialog-panel')) {
+      if (attempt < 20) setTimeout(() => scheduleModal(attempt + 1), 1500)
+      return
+    }
+    markVersionPrompted(appVersion.value)
     show.value = true
   }
 
-  function maybeShowBanner() {
-    // 横幅常驻展示：未支持当前版本前每次进入都显示；关闭不记忆
-    if (donateSupported.value) return
-    bannerVisible.value = true
+  /** 手动打开只抑制当前版本，不视为已支持；横幅一并收起（对齐 bill/rental）。 */
+  function open() {
+    markVersionPrompted(appVersion.value)
+    if (appVersion.value) lsSet(KEY_BANNER_DISMISSED_VERSION, appVersion.value)
+    bannerVisible.value = false
+    errorText.value = ''
+    show.value = true
   }
 
-  /** 关闭横幅：本次会话隐藏，刷新浏览器后再次出现
-   *  （支持过当前版本后不再出现，版本升级后再次出现）。 */
+  /** 关闭横幅只抑制当前版本；升级后重新展示。 */
   function dismissBanner() {
+    markVersionPrompted(appVersion.value)
+    if (appVersion.value) lsSet(KEY_BANNER_DISMISSED_VERSION, appVersion.value)
     bannerVisible.value = false
   }
 
-  /** 【暂不支持】/ 关闭弹窗：本次运行内不再弹出。 */
+  /** 暂不支持/关闭弹窗只抑制当前版本。 */
   function dismiss() {
+    markVersionPrompted(appVersion.value)
     show.value = false
     errorText.value = ''
-    if (serverStartedAt.value) lsSet(KEY_DISMISSED_START, serverStartedAt.value)
   }
 
-  /** 【已支持】上报匿名支持计数（携带金额），成功才记住当前版本。
-   *  应用升级到新版本后 supportedVersion 与当前版本不一致，横幅与
-   *  启动弹窗会再次出现，再次确认即刷新记录。 */
-  async function confirmSupported(amount?: number): Promise<boolean> {
+  /** 「已支持」：先永久记住（点按即视为已支持），再发送一次匿名计数；
+   *  发送失败留在弹窗里给错误文案，本地已支持状态不变。 */
+  async function confirmSupported(): Promise<boolean> {
+    markSupported(appVersion.value)
+    supportedVersion.value = lsGet(KEY_SUPPORTED_VERSION) || appVersion.value
+    refreshSupported()
+    bannerVisible.value = false
     sending.value = true
     errorText.value = ''
     let ok = false
     try {
-      const res = await donateSupport(amount)
-      ok = res.status === 200 && res.data?.code === 0 && res.data?.data?.ok === true
+      const res = await donateSupport()
+      ok = res.status === 200 && res.data?.code === 0 && res.data.data?.ok === true
     } catch {
       ok = false
     }
     sending.value = false
     if (ok) {
-      supportedVersion.value = appVersion.value
-      lsSet(KEY_SUPPORTED_VERSION, appVersion.value)
-      refreshSupported()
       show.value = false
-      bannerVisible.value = false
     } else {
       errorText.value = '发送失败，请稍后重试（不影响你的支持 ❤）'
     }
     return ok
   }
 
-  /** 设置页卡片入口：手动打开弹窗。 */
-  function open() {
-    errorText.value = ''
-    show.value = true
-  }
-
   return {
-    show,
-    sending,
-    errorText,
-    donateSupported,
-    appVersion,
-    serverStartedAt,
-    supportedVersion,
-    bannerVisible,
-    init,
-    dismiss,
-    dismissBanner,
-    confirmSupported,
-    open,
+    show, sending, errorText, donateSupported, appVersion, supportedVersion, bannerVisible,
+    init, open, dismiss, dismissBanner, confirmSupported,
   }
 })

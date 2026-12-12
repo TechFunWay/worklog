@@ -44,7 +44,7 @@
               <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-foreground">
                 <span class="font-semibold tabular-nums">{{ it.date.slice(5) }}</span>
                 <span class="badge bg-muted !px-1.5 !py-0 text-[10px] !rounded-md text-muted-foreground">{{ it.type_label }}</span>
-                <span class="tabular-nums" v-if="!it.rest">{{ fmtQty(it.quantity) }}{{ unitOf(it) }} × {{ fmtMoney(it.unit_price_cents) }}</span>
+                <span class="tabular-nums" v-if="!it.rest">{{ itemQuantityLabel(it) }} × {{ it.type === 'hour2day' ? '日单价 ' : '' }}{{ fmtMoney(it.unit_price_cents) }}</span>
                 <span v-else class="text-muted-foreground">休息</span>
               </div>
               <div v-if="metaOf(it)" class="mt-0.5 truncate text-[11px] text-muted-foreground">{{ metaOf(it) }}</div>
@@ -145,8 +145,15 @@ watch(
 
 function unitOf(it: ReconcileItem): string {
   if (it.type === 'day') return ' 天'
-  if (it.type === 'hour') return ' 小时'
+  if (it.type === 'hour' || it.type === 'hour2day') return ' 小时'
+  if (it.type === 'hour2day_split') return ' 天'
   return ` ${it.piece_unit || '件'}`
+}
+
+function itemQuantityLabel(it: ReconcileItem): string {
+  if (it.type === 'hour2day') return `${fmtQty(it.converted_days || 0)}天（${fmtQty(Number(it.quantity))}小时）`
+  if (it.type === 'hour2day_split') return `正常${it.normal_hours || 0}h+加班${it.overtime_hours || 0}h=${it.total_days || 0}天`
+  return `${fmtQty(it.quantity)}${unitOf(it)}`
 }
 
 // 明细行的辅助信息：工地 / 计件项目 / 备注
@@ -178,7 +185,7 @@ function buildText(): string {
         lines.push(`${date} 休息${suffix}`)
       } else {
         lines.push(
-          `${date} ${it.type_label} ${fmtQty(it.quantity)}${unitOf(it)} × ${fmtMoney(it.unit_price_cents)} = ${fmtMoney(it.amount_cents)}${suffix}`,
+          `${date} ${it.type_label} ${itemQuantityLabel(it)} × ${it.type === 'hour2day' ? '日单价 ' : ''}${fmtMoney(it.unit_price_cents)} = ${fmtMoney(it.amount_cents)}${suffix}`,
         )
       }
     }

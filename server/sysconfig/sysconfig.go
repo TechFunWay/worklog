@@ -82,6 +82,9 @@ func GetUserConfigs(db *gorm.DB, userID uint) (map[string]string, error) {
 	}
 	result := make(map[string]string)
 	for _, c := range configs {
+		if isInternalKey(c.Key) {
+			continue
+		}
 		result[c.Key] = c.Value
 	}
 	return result, nil

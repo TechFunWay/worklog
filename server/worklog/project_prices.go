@@ -211,7 +211,7 @@ func projectPrices(db *gorm.DB) gin.HandlerFunc {
 func updateProjectPrices(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		ac := loadAccess(db, currentUID(c))
-		if !requireManage(ac) {
+		if !canEditArchive(ac) {
 			forbidden(c)
 			return
 		}

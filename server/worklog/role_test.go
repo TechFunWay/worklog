@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -111,11 +112,18 @@ func TestTeamLifecycleAndRoles(t *testing.T) {
 	w, out = doReq(r, http.MethodPut, "/api/worklog/team/members/"+itoa(int(member3ID))+"/role", 1, map[string]interface{}{"role": "leader"})
 	mustOK(t, w, out, "promote leader")
 
-	// 组长（用户3）可以给员工的工人记工（workerID 属于小王的档案？不——组长给自己建了工人档案小李）
-	w, out = doReq(r, http.MethodPost, "/api/worklog/records", 3, map[string]interface{}{
-		"worker_id": member3Worker, "date": "2026-09-01", "type": "day", "quantity": "1", "unit_price_cents": 20000,
+	// 组长可以记工，但单价必须由老板维护的档案带出（组长不能自带价）
+	w, out = doReq(r, http.MethodPut, "/api/worklog/workers/"+itoa(int(member3Worker)), 1, map[string]interface{}{
+		"name": "小李", "daily_wage_cents": 20000,
 	})
-	mustOK(t, w, out, "leader records")
+	mustOK(t, w, out, "boss sets member wage")
+	w, out = doReq(r, http.MethodPost, "/api/worklog/records", 3, map[string]interface{}{
+		"worker_id": member3Worker, "date": "2026-09-01", "type": "day", "quantity": "1",
+	})
+	data = mustOK(t, w, out, "leader records")
+	if data["unit_price_cents"].(float64) != 20000 {
+		t.Fatalf("组长记工单价应回落到档案价 20000，实际 %v", data["unit_price_cents"])
+	}
 
 	// 组长不能结算
 	w, _ = doReq(r, http.MethodPost, "/api/worklog/settlements", 3, map[string]interface{}{
@@ -200,65 +208,6 @@ func TestTeamLifecycleAndRoles(t *testing.T) {
 		t.Fatalf("records should remain with boss after disband")
 	}
 }
-
-// TestLeaderCreatedArchivesBelongToTeamOwner 组长建的工人/计件项目必须归班组老板数据集，
-// 否则组长建完自己都没法用它记工（记工按数据集老板校验工人归属）。
-func TestLeaderCreatedArchivesBelongToTeamOwner(t *testing.T) {
-	r, db := setupRoleTest(t)
-	w, out := doReq(r, http.MethodPost, "/api/worklog/teams", 1, map[string]interface{}{"name": "归属测试班组"})
-	team := mustOK(t, w, out, "create team")
-	invite := team["invite_code"].(string)
-	w, out = doReq(r, http.MethodPost, "/api/worklog/team/join", 2, map[string]interface{}{
-		"invite_code": invite, "worker_name": "组长小李",
-	})
-	mustOK(t, w, out, "join as leader")
-	w, out = doReq(r, http.MethodGet, "/api/worklog/team", 1, nil)
-	members := mustOK(t, w, out, "team detail")["members"].([]interface{})
-	var memberID float64
-	for _, m := range members {
-		mm := m.(map[string]interface{})
-		if mm["user_id"].(float64) == 2 {
-			memberID = mm["id"].(float64)
-		}
-	}
-	if memberID == 0 {
-		t.Fatal("member not found")
-	}
-	w, out = doReq(r, http.MethodPut, "/api/worklog/team/members/"+itoa(int(memberID))+"/role", 1, map[string]interface{}{"role": "leader"})
-	mustOK(t, w, out, "promote leader")
-
-	// 组长建工人与计件项目
-	w, out = doReq(r, http.MethodPost, "/api/worklog/workers", 2, map[string]interface{}{"name": "组长建的工人", "daily_wage_cents": 30000})
-	worker := mustOK(t, w, out, "leader create worker")
-	w, out = doReq(r, http.MethodPost, "/api/worklog/piece-items", 2, map[string]interface{}{"name": "组长建的项目", "unit": "件", "unit_price_cents": 100})
-	piece := mustOK(t, w, out, "leader create piece")
-	wid := uint(worker["id"].(float64))
-	pid := uint(piece["id"].(float64))
-
-	var dbWorker Worker
-	if err := db.First(&dbWorker, wid).Error; err != nil {
-		t.Fatalf("load worker: %v", err)
-	}
-	if dbWorker.UserID != 1 {
-		t.Fatalf("leader-created worker user_id = %d, want 1", dbWorker.UserID)
-	}
-	var dbPiece PieceItem
-	if err := db.First(&dbPiece, pid).Error; err != nil {
-		t.Fatalf("load piece: %v", err)
-	}
-	if dbPiece.UserID != 1 {
-		t.Fatalf("leader-created piece user_id = %d, want 1", dbPiece.UserID)
-	}
-
-	// 老板用这个工人/项目记工应当成功（旧实现会提示工人不存在）
-	w, out = doReq(r, http.MethodPost, "/api/worklog/records", 1, map[string]interface{}{
-		"worker_id": wid, "piece_item_id": pid, "date": "2026-11-13", "type": "piece", "quantity": "10",
-	})
-	mustOK(t, w, out, "boss record with leader-created archives")
-}
-
-// TestWorkerCannotSetUnitPrice 员工不能自带单价：关闭审核的班组里员工若可传
-// unit_price_cents，就能给自己抬价，直接算进工资。
 func TestWorkerCannotSetUnitPrice(t *testing.T) {
 	r, db := setupRoleTest(t)
 	w, out := doReq(r, http.MethodPost, "/api/worklog/teams", 1, map[string]interface{}{"name": "单价测试班组"})
@@ -403,4 +352,52 @@ func TestPriceCapAndDeleteGuards(t *testing.T) {
 	if w.Code == http.StatusOK {
 		t.Fatal("project with records should not be deletable")
 	}
+}
+
+// TestLeaderCannotCreateArchivesAfterTighten 锁死 2026-12-12 的权限收紧：
+// 使用指南写明组长「档案 / 统计 / 导出：查看为主」，所以工人、工地、计件项目
+// 这些档案由组长创建一律 403；档案只能由老板建，组长仍可查看并用于记工与批量报工。
+func TestLeaderCannotCreateArchivesAfterTighten(t *testing.T) {
+	r, db := setupTest(t)
+	bindLeader(t, db, 2) // user2 是 uid1 班组的组长
+
+	archives := []struct {
+		name string
+		path string
+		body map[string]interface{}
+	}{
+		{"工人", "/api/worklog/workers", map[string]interface{}{"name": "组长建的人"}},
+		{"工地", "/api/worklog/projects", map[string]interface{}{"name": "组长建的工地"}},
+		{"计件项目", "/api/worklog/piece-items", map[string]interface{}{"name": "组长建的产品", "unit": "件", "unit_price_cents": 100}},
+	}
+	for _, a := range archives {
+		w, out := doReq(r, http.MethodPost, a.path, 2, a.body)
+		if w.Code != http.StatusForbidden {
+			t.Fatalf("组长不能建%s，实际 %d %v", a.name, w.Code, out)
+		}
+	}
+
+	w, out := doReq(r, http.MethodPost, "/api/worklog/workers", 1, map[string]interface{}{"name": "老板建的人"})
+	workerData := mustOK(t, w, out, "boss create worker")
+	w, out = doReq(r, http.MethodPost, "/api/worklog/piece-items", 1, map[string]interface{}{
+		"name": "老板建的产品", "unit": "件", "unit_price_cents": 100,
+	})
+	pieceData := mustOK(t, w, out, "boss create piece item")
+
+	w, out = doReq(r, http.MethodGet, "/api/worklog/workers", 2, nil)
+	found := false
+	for _, it := range mustOKList(t, w, out, "leader list workers") {
+		if it.(map[string]interface{})["name"] == "老板建的人" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("组长应能看到老板建的工人（档案查看为主）")
+	}
+
+	w, out = doReq(r, http.MethodPost, "/api/worklog/records/batch", 2, map[string]interface{}{
+		"date": time.Now().AddDate(0, 0, -1).Format("2006-01-02"), "piece_item_id": pieceData["id"],
+		"rows": []map[string]interface{}{{"worker_id": workerData["id"], "quantity": "1"}},
+	})
+	mustOK(t, w, out, "leader batch with boss archives")
 }

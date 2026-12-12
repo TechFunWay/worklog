@@ -113,7 +113,9 @@ func attendanceGridText(c *attendanceGridCell) string {
 	if c.Rest {
 		parts = append(parts, "休")
 	}
-	if c.Days > 0 {
+	if c.TotalDays > 0 {
+		parts = append(parts, fmt.Sprintf("正常 %d 天 + 加班 %d 天 = 合计 %d 天", c.NormalDays, c.OvertimeDays, c.TotalDays))
+	} else if c.Days > 0 && !c.PhotoOnly {
 		parts = append(parts, trimFloat(c.Days)+"工")
 	}
 	if c.Hours > 0 {
@@ -121,6 +123,9 @@ func attendanceGridText(c *attendanceGridCell) string {
 	}
 	if c.Pieces > 0 {
 		parts = append(parts, trimFloat(c.Pieces)+"件")
+	}
+	if c.PhotoCheckin {
+		parts = append(parts, "打卡")
 	}
 	return strings.Join(parts, " ")
 }
@@ -179,7 +184,7 @@ func attendanceGridSheet(grid *attendanceGridData) xlsxSheet {
 			row = append(row, xlsxText(attendanceGridText(byDate[d]), xlsxStyleBody))
 		}
 		row = append(row,
-			xlsxNum(w.Totals.Days, xlsxStyleBody),
+			xlsxNum(w.Totals.WorkDays, xlsxStyleBody),
 			xlsxNum(w.Totals.Hours, xlsxStyleBody),
 			xlsxNum(w.Totals.Pieces, xlsxStyleBody),
 			xlsxNum(float64(w.Totals.RestCount), xlsxStyleBody),
@@ -194,7 +199,7 @@ func attendanceGridSheet(grid *attendanceGridData) xlsxSheet {
 		total[i] = xlsxText("", xlsxStyleTotal)
 	}
 	total = append(total,
-		xlsxNum(grid.Total.Days, xlsxStyleTotal),
+		xlsxNum(grid.Total.WorkDays, xlsxStyleTotal),
 		xlsxNum(grid.Total.Hours, xlsxStyleTotal),
 		xlsxNum(grid.Total.Pieces, xlsxStyleTotal),
 		xlsxNum(float64(grid.Total.RestCount), xlsxStyleTotal),
@@ -225,7 +230,7 @@ func attendanceGridSheet(grid *attendanceGridData) xlsxSheet {
 // 并在合计行下面补「调整项 / 已付 / 尚欠」三行结算口径汇总；三行恒写（没有结算单
 // 就写 0），表格结构稳定，下游按行号取数的模板不会错位。
 func attendancePayslipSheet(grid *attendanceGridData, summary payslipSettlementSummary) xlsxSheet {
-	const colCount = 12
+	const colCount = 13
 	lastCol := xlsxColName(colCount)
 	rows := make([][]xlsxCell, 0, len(grid.Workers)+4)
 
@@ -251,13 +256,14 @@ func attendancePayslipSheet(grid *attendanceGridData, summary payslipSettlementS
 		xlsxText("工钱合计(元)", xlsxStyleHeader),
 		xlsxText("其中补贴(元)", xlsxStyleHeader),
 		xlsxText("其中扣款(元)", xlsxStyleHeader),
+		xlsxText("拍照考勤", xlsxStyleHeader),
 	})
 
 	for _, w := range grid.Workers {
 		rows = append(rows, []xlsxCell{
 			xlsxText(w.WorkerName, xlsxStyleBodyLeft),
 			xlsxNum(float64(w.Totals.AttendDays), xlsxStyleBody),
-			xlsxNum(w.Totals.Days, xlsxStyleBody),
+			xlsxNum(gridWorkerWorkDays(w), xlsxStyleBody),
 			yuanCell(w.Totals.DayAmountCents, xlsxStyleMoney),
 			xlsxNum(w.Totals.Hours, xlsxStyleBody),
 			yuanCell(w.Totals.HourAmountCents, xlsxStyleMoney),
@@ -268,13 +274,14 @@ func attendancePayslipSheet(grid *attendanceGridData, summary payslipSettlementS
 			// 末两列是「其中」，已从工钱合计里算过一次，只能看不能再加。
 			yuanCell(w.Totals.SubsidyCents, xlsxStyleMoney),
 			yuanCell(w.Totals.DeductCents, xlsxStyleMoney),
+			xlsxText(gridWorkerPhotoLabel(w), xlsxStyleBody),
 		})
 	}
 
 	rows = append(rows, []xlsxCell{
 		xlsxText("合计", xlsxStyleTotal),
 		xlsxNum(float64(grid.Total.AttendDays), xlsxStyleTotal),
-		xlsxNum(grid.Total.Days, xlsxStyleTotal),
+		xlsxNum(gridTotalWorkDays(grid), xlsxStyleTotal),
 		yuanCell(grid.Total.DayAmountCents, xlsxStyleTotalMoney),
 		xlsxNum(grid.Total.Hours, xlsxStyleTotal),
 		yuanCell(grid.Total.HourAmountCents, xlsxStyleTotalMoney),
@@ -284,6 +291,7 @@ func attendancePayslipSheet(grid *attendanceGridData, summary payslipSettlementS
 		yuanCell(grid.Total.AmountCents, xlsxStyleTotalMoney),
 		yuanCell(grid.Total.SubsidyCents, xlsxStyleTotalMoney),
 		yuanCell(grid.Total.DeductCents, xlsxStyleTotalMoney),
+		xlsxText(gridTotalPhotoLabel(grid), xlsxStyleTotal),
 	})
 
 	// 结算口径三行：来自 settlements（含跨期单），与上面的记工合计不同源，
@@ -295,7 +303,7 @@ func attendancePayslipSheet(grid *attendanceGridData, summary payslipSettlementS
 
 	return xlsxSheet{
 		Name:       "工资条",
-		Cols:       []float64{12, 9, 9, 13, 9, 13, 9, 13, 8, 13, 12, 12},
+		Cols:       []float64{12, 9, 9, 13, 9, 13, 9, 13, 8, 13, 12, 12, 12},
 		Rows:       rows,
 		Merges:     []string{"A1:" + lastCol + "1", "A2:" + lastCol + "2"},
 		FreezeRows: 3,
@@ -327,8 +335,69 @@ func payslipSummaryRow(label string, cents int64, colCount int, countNote string
 //
 // v0.6.0 起在末尾追加「补贴(元) / 扣款(元)」两列（既有 8 列顺序不变），
 // 让「金额(元) ≠ 数量 × 单价」这种事在表里就能自查。
+
+func cellWorkDays(c attendanceGridCell) float64 {
+	if !c.HasWork {
+		return 0
+	}
+	return c.Days
+}
+
+func cellPhotoLabel(c attendanceGridCell) string {
+	if !c.PhotoCheckin {
+		return ""
+	}
+	if c.Rest {
+		return "休+打卡"
+	}
+	return "打卡"
+}
+
+func gridWorkerWorkDays(w attendanceGridWorker) float64 {
+	total := float64(0)
+	for _, c := range w.Cells {
+		total += cellWorkDays(c)
+	}
+	return total
+}
+
+func gridTotalWorkDays(grid *attendanceGridData) float64 {
+	total := float64(0)
+	for _, w := range grid.Workers {
+		total += gridWorkerWorkDays(w)
+	}
+	return total
+}
+
+func gridWorkerPhotoLabel(w attendanceGridWorker) string {
+	count := 0
+	for _, c := range w.Cells {
+		if c.PhotoCheckin {
+			count++
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d 天", count)
+}
+
+func gridTotalPhotoLabel(grid *attendanceGridData) string {
+	count := 0
+	for _, w := range grid.Workers {
+		for _, c := range w.Cells {
+			if c.PhotoCheckin {
+				count++
+			}
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d 天", count)
+}
 func attendanceDetailSheet(grid *attendanceGridData) xlsxSheet {
-	const colCount = 10
+	const colCount = 11
 	lastCol := xlsxColName(colCount)
 	rows := make([][]xlsxCell, 0, 32)
 
@@ -352,6 +421,7 @@ func attendanceDetailSheet(grid *attendanceGridData) xlsxSheet {
 		xlsxText("备注", xlsxStyleHeader),
 		xlsxText("其中补贴(元)", xlsxStyleHeader),
 		xlsxText("其中扣款(元)", xlsxStyleHeader),
+		xlsxText("拍照考勤", xlsxStyleHeader),
 	})
 
 	for _, w := range grid.Workers {
@@ -363,7 +433,7 @@ func attendanceDetailSheet(grid *attendanceGridData) xlsxSheet {
 			rows = append(rows, []xlsxCell{
 				xlsxText(w.WorkerName, xlsxStyleBodyLeft),
 				xlsxText(c.Date, xlsxStyleBody),
-				xlsxNum(c.Days, xlsxStyleBody),
+				xlsxNum(cellWorkDays(c), xlsxStyleBody),
 				xlsxNum(c.Hours, xlsxStyleBody),
 				xlsxNum(c.Pieces, xlsxStyleBody),
 				xlsxText(rest, xlsxStyleBody),
@@ -372,6 +442,7 @@ func attendanceDetailSheet(grid *attendanceGridData) xlsxSheet {
 				// 拆项列追加在最末尾：金额里已经含过它们，只给对账看，不再参与合计。
 				yuanCell(c.SubsidyCents, xlsxStyleMoney),
 				yuanCell(c.DeductCents, xlsxStyleMoney),
+				xlsxText(cellPhotoLabel(c), xlsxStyleBody),
 			})
 		}
 	}
@@ -379,7 +450,7 @@ func attendanceDetailSheet(grid *attendanceGridData) xlsxSheet {
 	rows = append(rows, []xlsxCell{
 		xlsxText("合计", xlsxStyleTotal),
 		xlsxText("", xlsxStyleTotal),
-		xlsxNum(grid.Total.Days, xlsxStyleTotal),
+		xlsxNum(gridTotalWorkDays(grid), xlsxStyleTotal),
 		xlsxNum(grid.Total.Hours, xlsxStyleTotal),
 		xlsxNum(grid.Total.Pieces, xlsxStyleTotal),
 		xlsxNum(float64(grid.Total.RestCount), xlsxStyleTotal),
@@ -387,12 +458,13 @@ func attendanceDetailSheet(grid *attendanceGridData) xlsxSheet {
 		xlsxText("", xlsxStyleTotal),
 		yuanCell(grid.Total.SubsidyCents, xlsxStyleTotalMoney),
 		yuanCell(grid.Total.DeductCents, xlsxStyleTotalMoney),
+		xlsxText(gridTotalPhotoLabel(grid), xlsxStyleTotal),
 	})
 
 	return xlsxSheet{
 		Name: "逐日明细",
 		// 末两列（其中补贴 / 其中扣款）是 v0.6.0 追加的拆项列，宽度与金额列一致。
-		Cols:       []float64{12, 12, 9, 10, 10, 7, 12, 32, 12, 12},
+		Cols:       []float64{12, 12, 9, 10, 10, 7, 12, 32, 12, 12, 12},
 		Rows:       rows,
 		Merges:     []string{"A1:" + lastCol + "1", "A2:" + lastCol + "2"},
 		FreezeRows: 3,

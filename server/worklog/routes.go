@@ -23,6 +23,11 @@ func setupRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/projects/:id/prices", projectPrices(db))
 	g.PUT("/projects/:id/prices", updateProjectPrices(db))
 	g.GET("/effective-price", effectivePrice(db))
+	// 班次规则（小时折天）：老板维护，全局共享
+	g.GET("/shift-rules", listShiftRules(db))
+	g.POST("/shift-rules", createShiftRule(db))
+	g.PUT("/shift-rules/:id", updateShiftRule(db))
+	g.DELETE("/shift-rules/:id", deleteShiftRule(db))
 	g.GET("/piece-items", listPieceItems(db))
 	g.POST("/piece-items", createPieceItem(db))
 	g.PUT("/piece-items/:id", updatePieceItem(db))
@@ -78,6 +83,24 @@ func setupRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	g.GET("/attendance/range", statsAttendanceRange(db))
 	g.GET("/attendance/reconcile", statsReconcile(db))
 	g.GET("/attendance/grid", statsAttendanceGrid(db))
+	// 规则中心：结构化业务规则、作用域、优先级、生效时间与审计。
+	g.GET("/rules", listBusinessRules(db))
+	g.POST("/rules", createBusinessRule(db))
+	g.PUT("/rules/:id", updateBusinessRule(db))
+	g.DELETE("/rules/:id", deleteBusinessRule(db))
+	g.GET("/rules/:id/audits", listBusinessRuleAudits(db))
+	g.GET("/rules/resolve", resolveBusinessRuleHandler(db))
+
+	// 考勤申诉/更正：工人可提交，老板/班组长审核；不自动改工资。
+	g.GET("/attendance/appeals", listAttendanceAppeals(db))
+	g.GET("/attendance/appeals/slots", attendanceAppealSlots(db))
+	g.POST("/attendance/appeals", createAttendanceAppeal(db))
+	g.POST("/attendance/appeals/:id/review", reviewAttendanceAppeal(db))
+
+	// 拍照考勤：浏览器本地识别人脸，只上传确认后的工人名单。
+	g.GET("/attendance/photo/sessions", listPhotoAttendanceSessions(db))
+	g.POST("/attendance/photo/confirm", confirmPhotoAttendance(db))
+	g.POST("/attendance/photo/sessions/:id/revoke", revokePhotoAttendanceSession(db))
 
 	// 角色与班组
 	g.GET("/me", handleMe(db))
@@ -88,6 +111,7 @@ func setupRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	g.DELETE("/teams/:id", deleteTeam(db))
 	g.POST("/team/join", joinTeam(db))
 	g.POST("/team/members", addTeamMember(db))
+	g.GET("/team/invite-users", searchInviteUsers(db))
 	g.PUT("/team/members/:id/role", updateMemberRole(db))
 	g.PUT("/team/members/:id/wage", updateMemberWage(db))
 	g.DELETE("/team/members/:id", removeMember(db))

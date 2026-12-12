@@ -80,7 +80,7 @@
                   <span class="badge bg-muted text-muted-foreground">{{ r.type_label }}</span>
                   <span v-if="r.piece_name" class="text-xs text-muted-foreground ml-1">{{ r.piece_name }}</span>
                 </td>
-                <td class="px-2 py-1.5 sm:px-3 sm:py-2 text-right tabular-nums whitespace-nowrap">{{ r.quantity }}{{ r.type === 'day' ? '天' : r.type === 'hour' ? '时' : (r.piece_unit || '件') }}</td>
+                <td class="px-2 py-1.5 sm:px-3 sm:py-2 text-right tabular-nums whitespace-nowrap">{{ recordQuantity(r) }}</td>
                 <td class="px-2 py-1.5 sm:px-3 sm:py-2 text-right tabular-nums text-muted-foreground whitespace-nowrap">{{ fmtYuan(r.unit_price_cents) }}</td>
                 <td class="px-2 py-1.5 sm:px-3 sm:py-2 text-right tabular-nums font-semibold whitespace-nowrap">
                   {{ fmtYuan(r.amount_cents) }}
@@ -507,11 +507,17 @@ async function exportPNG() {
 // 复制到微信的对账文本。注意：金额里已含补贴/扣款，
 // 所以「数量 × 单价 = 金额」这个等式不再成立——写成 工钱 + 补贴 − 扣款 = 应得；
 // 没有补贴/扣款的老记录仍按原等式输出，工人看到的与历史一致。
+function recordQuantity(r: SettlementDetailRecord): string {
+  if (r.type === 'hour2day_split') return `正常${r.normal_hours || 0}h+加班${r.overtime_hours || 0}h=${r.total_days || 0}天`
+  if (r.type === 'hour2day') return `${r.converted_days || 0}天（${r.quantity}小时）`
+  const unit = r.type === 'day' ? '天' : r.type === 'hour' || r.type === 'hour2day' ? '时' : (r.piece_unit || '件')
+  return `${r.quantity}${unit}`
+}
+
 function recordLine(r: SettlementDetailRecord): string {
-  const unit = r.type === 'day' ? '天' : r.type === 'hour' ? '时' : (r.piece_unit || '件')
-  const qty = `${r.date} ${r.type_label} ${r.quantity}${unit}`
+  const qty = `${r.date} ${r.type_label} ${recordQuantity(r)}`
   const split = recordSplit(r)
-  if (!split) return `${qty} × ${fmtYuan(r.unit_price_cents)} = ${fmtYuan(r.amount_cents)}元`
+  if (!split) return `${qty} × ${r.type === 'hour2day' ? '日单价 ' : ''}${fmtYuan(r.unit_price_cents)} = ${fmtYuan(r.amount_cents)}元`
   const sub = r.subsidy_cents ?? 0
   const ded = r.deduct_cents ?? 0
   const wage = typeof r.wage_cents === 'number' ? r.wage_cents : r.amount_cents + ded - sub

@@ -12,29 +12,39 @@
     <div class="surface rounded-2xl overflow-hidden">
       <div v-if="workers.length === 0" class="empty-state"><p>还没有工人，点右上角「添加工人」</p></div>
       <div v-else class="divide-y divide-border">
-        <div v-for="w in workers" :key="w.id" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3">
-          <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-brand-gradient flex items-center justify-center text-white font-bold shrink-0">{{ w.name.charAt(0) }}</div>
+        <div v-for="w in workers" :key="w.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
+          <div class="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-brand-gradient flex items-center justify-center text-white text-sm font-bold shrink-0">{{ w.name.charAt(0) }}</div>
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="font-semibold text-foreground truncate">{{ w.name }}</span>
+            <div class="flex items-center gap-1.5">
+              <span class="text-[15px] font-semibold text-foreground truncate sm:text-base">{{ w.name }}</span>
               <span v-if="w.worker_no" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-400 !px-1.5 !py-0 text-[10px]">{{ w.worker_no }}</span>
               <span class="badge" :class="w.status === 'active' ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">
                 {{ w.status === 'active' ? '在工' : '已归档' }}
               </span>
             </div>
-            <div class="text-xs text-muted-foreground mt-0.5">
+            <!-- 手机端把「电话 · 日薪 · 时薪 · 备注」压成一行截断：这三行原来各占一行，
+                 每条卡片要 110px 高，一屏只放得下 5 条。桌面维持原来的分行，不跟着变。 -->
+            <div class="mt-0.5 truncate text-[11px] text-muted-foreground sm:hidden">
+              <template v-if="w.phone">{{ w.phone }} · </template>
+              <template v-if="w.monthly_wage_cents">月薪 {{ fmtMoney(w.monthly_wage_cents) }}</template>
+              <template v-else>日薪 {{ fmtMoney(w.daily_wage_cents) }} · 时薪 {{ fmtMoney(w.hourly_wage_cents) }}</template>
+              <template v-if="w.subsidy_cents"> · 补 {{ fmtMoney(w.subsidy_cents) }}</template>
+              <template v-if="w.bank_card_masked"> · 卡 {{ w.bank_card_masked }}</template>
+              <template v-if="w.note"> · {{ w.note }}</template>
+            </div>
+            <div class="mt-0.5 hidden text-xs text-muted-foreground sm:block">
               <span v-if="w.phone">{{ w.phone }} · </span>
               <template v-if="w.monthly_wage_cents">月薪 {{ fmtMoney(w.monthly_wage_cents) }}（按当月天数折算日薪）</template>
               <template v-else>日薪 {{ fmtMoney(w.daily_wage_cents) }} · 时薪 {{ fmtMoney(w.hourly_wage_cents) }}</template>
               <template v-if="w.subsidy_cents"> · 补贴 {{ fmtMoney(w.subsidy_cents) }}/出勤日</template>
               <template v-if="w.bank_card_masked"> · 卡 {{ w.bank_card_masked }}</template>
             </div>
-            <div v-if="w.note" class="text-xs text-muted-foreground/80 mt-0.5 truncate">{{ w.note }}</div>
+            <div v-if="w.note" class="mt-0.5 hidden truncate text-xs text-muted-foreground/80 sm:block">{{ w.note }}</div>
           </div>
           <div class="flex gap-1 shrink-0 sm:gap-1.5">
-            <button class="btn-ghost !px-2 !py-1.5 sm:!px-3 sm:!py-2 text-xs" @click="openForm(w)">编辑</button>
-            <button class="btn-ghost !px-2 !py-1.5 sm:!px-3 sm:!py-2 text-xs" @click="toggleStatus(w)">{{ w.status === 'active' ? '归档' : '恢复' }}</button>
-            <button v-if="w.status !== 'active'" class="btn-ghost !px-2 !py-1.5 sm:!px-3 sm:!py-2 text-xs !text-red-500" @click="remove(w)">删除</button>
+            <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 text-xs" @click="openForm(w)">编辑</button>
+            <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 text-xs" @click="toggleStatus(w)">{{ w.status === 'active' ? '归档' : '恢复' }}</button>
+            <button v-if="w.status !== 'active'" class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 text-xs !text-red-500" @click="remove(w)">删除</button>
           </div>
         </div>
       </div>
@@ -46,26 +56,25 @@
           <label class="text-sm font-medium text-foreground block mb-1.5">姓名 *</label>
           <input v-model="form.name" class="input-field" placeholder="工人姓名" />
         </div>
-        <div class="grid grid-cols-2 gap-3">
-          <div>
-            <label class="text-sm font-medium text-foreground block mb-1.5">月薪（元）</label>
+        <!-- 工资单价：规整 2×2 网格，每行两个字段；四格标签/输入框样式完全一致，
+             同一行的标签与输入框严格水平对齐。月薪说明留在自己格子里，不影响对齐。 -->
+        <div class="grid grid-cols-2 gap-x-3 gap-y-3">
+          <div class="flex flex-col">
+            <label class="mb-1 block text-xs font-medium text-foreground">月薪（元）</label>
             <input v-model="monthlyInput" type="text" inputmode="decimal" class="input-field tabular-nums" placeholder="如 10000" />
-            <p class="text-xs text-muted-foreground mt-1">填了月薪的点工按当月天数自动折算日薪</p>
+            <p class="mt-1 text-[11px] leading-snug text-muted-foreground">填了月薪的点工按当月天数自动折算日薪</p>
           </div>
-          <!-- 三格共用右侧这一列：加「默认补贴」不额外长出一整行 -->
-          <div class="grid grid-rows-3 gap-2">
-            <div>
-              <label class="text-sm font-medium text-foreground block mb-0.5 text-xs">日薪（元）</label>
-              <input v-model="dailyInput" type="text" inputmode="decimal" class="input-field tabular-nums !py-1.5" placeholder="0.00" />
-            </div>
-            <div>
-              <label class="text-sm font-medium text-foreground block mb-0.5 text-xs">时薪（元）</label>
-              <input v-model="hourlyInput" type="text" inputmode="decimal" class="input-field tabular-nums !py-1.5" placeholder="0.00" />
-            </div>
-            <div>
-              <label class="text-sm font-medium text-foreground block mb-0.5 text-xs">默认补贴（元/出勤日）</label>
-              <input v-model="subsidyInput" type="text" inputmode="decimal" class="input-field tabular-nums !py-1.5" placeholder="如 15" />
-            </div>
+          <div class="flex flex-col">
+            <label class="mb-1 block text-xs font-medium text-foreground">日薪（元）</label>
+            <input v-model="dailyInput" type="text" inputmode="decimal" class="input-field tabular-nums" placeholder="0.00" />
+          </div>
+          <div class="flex flex-col">
+            <label class="mb-1 block text-xs font-medium text-foreground">时薪（元）</label>
+            <input v-model="hourlyInput" type="text" inputmode="decimal" class="input-field tabular-nums" placeholder="0.00" />
+          </div>
+          <div class="flex flex-col">
+            <label class="mb-1 block text-xs font-medium text-foreground">默认补贴（元/出勤日）</label>
+            <input v-model="subsidyInput" type="text" inputmode="decimal" class="input-field tabular-nums" placeholder="如 15" />
           </div>
         </div>
         <div>

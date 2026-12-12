@@ -315,14 +315,20 @@ func TestProjectPricePermissions(t *testing.T) {
 		t.Fatalf("employee put prices = %d, want 403", w.Code)
 	}
 
-	// 组长：可以看/改，也可以按工地价记工
+	// 组长：可以查看工地价，但不能改（档案查看为主）
 	bindLeader(t, db, 3)
 	w, out := doReq(r, http.MethodGet, url, 3, nil)
 	mustOK(t, w, out, "leader get prices")
-	w, out = savePrices(t, r, 3, proj, []map[string]interface{}{
+	if w2, o := savePrices(t, r, 3, proj, []map[string]interface{}{
+		{"worker_id": zhang, "daily_wage_cents": 31000, "hourly_wage_cents": 0},
+	}); w2.Code != http.StatusForbidden {
+		t.Fatalf("组长改工地价应为 403，实际 %d %v", w2.Code, o)
+	}
+	// 由老板设定 31000，组长记工应按这个价带出
+	w, out = savePrices(t, r, 1, proj, []map[string]interface{}{
 		{"worker_id": zhang, "daily_wage_cents": 31000, "hourly_wage_cents": 0},
 	})
-	mustOK(t, w, out, "leader put prices")
+	mustOK(t, w, out, "boss put prices")
 	rec := postRecordData(t, r, 3, map[string]interface{}{
 		"worker_id": zhang, "date": "2026-10-23", "type": "day", "quantity": "1", "project_id": proj,
 	})

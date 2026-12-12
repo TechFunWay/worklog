@@ -41,12 +41,13 @@
 import { computed, ref, watch, onMounted } from 'vue'
 import { getAttendance } from '../api/worklog'
 import { todayStr } from '../utils/format'
+import { createLatestRequestGuard } from '../utils/latest-request'
 
 // 月历多选：给「多天连记」用。按月翻页、标出该工人当月已记工的日期，避免重复记账。
 const props = defineProps<{ modelValue: string[]; workerId?: number | null }>()
 const emit = defineEmits<{ (e: 'update:modelValue', v: string[]): void }>()
 
-const weekdays = ['日', '一', '二', '三', '四', '五', '六']
+const weekdays = ['一', '二', '三', '四', '五', '六', '日']
 
 function parseYm(s: string | undefined): { y: number; m: number } {
   if (s && /^\d{4}-\d{2}-\d{2}$/.test(s)) {
@@ -60,11 +61,13 @@ function parseYm(s: string | undefined): { y: number; m: number } {
 const view = ref(parseYm(props.modelValue[0] || todayStr()))
 const recorded = ref<Set<string>>(new Set())
 const loading = ref(false)
+const requestGuard = createLatestRequestGuard()
 
 const ymLabel = computed(() => `${view.value.y}年${view.value.m}月`)
 const daysInMonth = computed(() => new Date(view.value.y, view.value.m, 0).getDate())
 const firstWeekday = computed(() => new Date(view.value.y, view.value.m - 1, 1).getDay())
-const leadingBlanks = computed(() => firstWeekday.value)
+// 国内习惯周一为一周起点；getDay() 的 0=周日，转换成 0=周一。
+const leadingBlanks = computed(() => (firstWeekday.value + 6) % 7)
 const today = todayStr()
 
 const days = computed(() => {
@@ -78,20 +81,27 @@ const days = computed(() => {
 
 // 已记工的日期：复用考勤接口的逐日出勤数据（cells 带 record_count），无后端改动。
 async function loadRecorded() {
-  const wid = props.workerId
-  if (!wid) { recorded.value = new Set(); return }
+  const snapshot = { y: view.value.y, m: view.value.m, wid: props.workerId ?? null }
+  const request = requestGuard.begin()
+  if (!snapshot.wid) {
+    recorded.value = new Set()
+    loading.value = false
+    return
+  }
   loading.value = true
   try {
-    const res = await getAttendance({ worker_id: wid, year: view.value.y, month: view.value.m })
+    const res = await getAttendance({ worker_id: snapshot.wid, year: snapshot.y, month: snapshot.m })
+    if (!request.isLatest()) return
     const cells = res.data?.code === 0 ? (res.data.data?.cells || []) : []
     const s = new Set<string>()
     for (const c of cells) if (c.record_count > 0) s.add(c.date)
     recorded.value = s
   } catch {
-    // 拉不到标记不挡住记工，只是不显示 ✓
+    // 拉不到标记不挡住记工，只是不显示 ✓；旧请求失败也不能清掉新月份。
+    if (!request.isLatest()) return
     recorded.value = new Set()
   } finally {
-    loading.value = false
+    if (request.isLatest()) loading.value = false
   }
 }
 

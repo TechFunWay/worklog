@@ -65,8 +65,14 @@ func recordAmountCents(q *big.Rat, unitPriceCents, subsidyCents, deductCents int
 	if deductCents > maxDeductCents {
 		return 0, 0, fmt.Errorf("扣款过大，请核对")
 	}
-	wage = computeAmountCents(q, unitPriceCents)
-	total = wage + subsidyCents - deductCents
+	wage, err = computeAmountCentsChecked(q, unitPriceCents)
+	if err != nil {
+		return 0, 0, err
+	}
+	total, err = checkedAmountTotal(wage, subsidyCents, deductCents)
+	if err != nil {
+		return 0, 0, err
+	}
 	if total < 0 {
 		return 0, 0, fmt.Errorf("扣款大于工钱，请改用借支或结算调整项记录")
 	}
@@ -89,13 +95,57 @@ func payStatusOf(payableCents, paidCents int64) string {
 // 用 big.Rat 精确计算后取整，不再经过 float64，避免大金额丢分/溢出。
 // 记工金额请走 recordAmountCents；本函数只做「数量 × 单价」这一段纯乘法。
 func computeAmountCents(q *big.Rat, unitPriceCents int64) int64 {
-	total := new(big.Rat).Mul(q, new(big.Rat).SetInt64(unitPriceCents))
-	s := total.FloatString(0) // 四舍五入，0.5 向远离零方向
-	n, ok := new(big.Int).SetString(s, 10)
-	if !ok || !n.IsInt64() {
+	n, err := computeAmountCentsChecked(q, unitPriceCents)
+	if err != nil {
 		return 0
 	}
-	return n.Int64()
+	return n
+}
+
+func computeAmountCentsChecked(q *big.Rat, unitPriceCents int64) (int64, error) {
+	total := new(big.Rat).Mul(q, new(big.Rat).SetInt64(unitPriceCents))
+	return ratToCentsChecked(total)
+}
+
+func ratToCentsChecked(r *big.Rat) (int64, error) {
+	s := r.FloatString(0)
+	n, ok := new(big.Int).SetString(s, 10)
+	if !ok || !n.IsInt64() {
+		return 0, fmt.Errorf("工钱超出范围，请调整数量或单价")
+	}
+	return n.Int64(), nil
+}
+
+func checkedAddInt64(a, b int64) (int64, error) {
+	const maxInt64 = int64(^uint64(0) >> 1)
+	const minInt64 = -maxInt64 - 1
+	if b > 0 && a > maxInt64-b {
+		return 0, fmt.Errorf("金额超出范围")
+	}
+	if b < 0 && a < minInt64-b {
+		return 0, fmt.Errorf("金额超出范围")
+	}
+	return a + b, nil
+}
+
+func checkedSubInt64(a, b int64) (int64, error) {
+	const maxInt64 = int64(^uint64(0) >> 1)
+	const minInt64 = -maxInt64 - 1
+	if b > 0 && a < minInt64+b {
+		return 0, fmt.Errorf("金额超出范围")
+	}
+	if b < 0 && a > maxInt64+b {
+		return 0, fmt.Errorf("金额超出范围")
+	}
+	return a - b, nil
+}
+
+func checkedAmountTotal(wage, subsidy, deduct int64) (int64, error) {
+	total, err := checkedAddInt64(wage, subsidy)
+	if err != nil {
+		return 0, err
+	}
+	return checkedSubInt64(total, deduct)
 }
 
 // quantityMultipleOK 校验数量符合类型的步进：day 0.5 步进、hour 0.25 步进、piece 整数。
@@ -108,6 +158,12 @@ func quantityMultipleOK(typ string, q *big.Rat) bool {
 		step = new(big.Rat).SetFloat64(0.25)
 	case TypePiece:
 		step = new(big.Rat).SetInt64(1)
+	case TypeHour2Day:
+		// 工时折天：工时按 0.01 小时步进（parseQuantity 已限制两位小数），
+		// 不套用点工的 0.5 或点时的 0.25 步进——6.5 小时这种工时是合法的。
+		step = new(big.Rat).SetFrac64(1, 100)
+	case TypeHour2DaySplit:
+		step = new(big.Rat).SetFrac64(1, 4)
 	default:
 		return false
 	}
@@ -128,10 +184,12 @@ const (
 )
 
 var typeLabels = map[string]string{
-	TypeDay:   "点工",
-	TypeHour:  "点时",
-	TypePiece: "计件",
-	TypeRest:  "休息",
+	TypeDay:           "点工",
+	TypeHour:          "点时",
+	TypeHour2Day:      "折天",
+	TypePiece:         "计件",
+	TypeRest:          "休息",
+	TypeHour2DaySplit: "工时统计",
 }
 
 var methodLabels = map[string]string{

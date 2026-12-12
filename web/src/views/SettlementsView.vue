@@ -8,22 +8,22 @@
 
     <!-- Tab：待付款只给老板看（欠薪留在结算单上，不退回未结算池） -->
     <div v-if="canManage" class="surface rounded-2xl p-1.5 grid grid-cols-4 gap-1.5">
-      <button class="py-2.5 px-1 rounded-xl text-sm font-semibold transition-all"
+      <button class="py-1.5 px-1 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'unsettled' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'unsettled'">
         按人结算
       </button>
-      <button class="py-2.5 px-1 rounded-xl text-sm font-semibold transition-all"
+      <button class="py-1.5 px-1 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'projects' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'projects'">
         按项目
       </button>
-      <button class="py-2.5 px-1 rounded-xl text-sm font-semibold transition-all"
+      <button class="py-1.5 px-1 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'settled' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'settled'">
         已结账
       </button>
-      <button class="relative py-2.5 px-1 rounded-xl text-sm font-semibold transition-all"
+      <button class="relative py-1.5 px-1 rounded-lg text-[13px] font-semibold sm:py-2.5 sm:rounded-xl sm:text-sm transition-all"
               :class="tab === 'due' ? 'bg-brand-gradient text-white shadow-glow' : 'text-muted-foreground'"
               @click="tab = 'due'; loadDue()">
         待付款
@@ -36,8 +36,8 @@
       <div class="surface rounded-2xl overflow-hidden">
         <div v-if="projRows.length === 0" class="empty-state"><p>记工时选择工地后，可在这里按工地结算</p></div>
         <div v-else class="divide-y divide-border">
-          <div v-for="p in projRows" :key="p.project_id" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3">
-            <span class="w-10 h-10 rounded-xl bg-teal-400/15 text-teal-500 flex items-center justify-center text-lg shrink-0">🏗️</span>
+          <div v-for="p in projRows" :key="p.project_id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
+            <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-teal-400/15 text-teal-500 flex items-center justify-center text-lg shrink-0">🏗️</span>
             <div class="min-w-0 flex-1">
               <div class="font-semibold text-foreground">{{ p.project_name || '未命名工地' }}</div>
               <div class="text-xs text-muted-foreground mt-0.5">
@@ -61,29 +61,34 @@
       <div class="surface rounded-2xl overflow-hidden">
         <div v-if="unsettled.length === 0" class="empty-state"><p>没有待结算的记工 🎉</p></div>
         <div v-else class="divide-y divide-border">
-          <div v-for="row in unsettled" :key="row.worker_id" class="p-4">
-            <div class="flex items-center gap-3">
-              <div class="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-brand-gradient flex items-center justify-center text-white font-bold shrink-0">
+          <div v-for="row in unsettled" :key="row.worker_id" class="px-2.5 py-2 sm:p-4">
+            <div class="flex items-center gap-2 sm:gap-3">
+              <div class="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-brand-gradient flex items-center justify-center text-white text-xs sm:text-sm font-bold shrink-0">
                 {{ row.worker_name.charAt(0) }}
               </div>
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="font-semibold text-foreground truncate">{{ row.worker_name }}</span>
+                  <span class="text-[15px] font-semibold text-foreground truncate sm:text-base">{{ row.worker_name }}</span>
                   <span v-if="row.worker_no" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-400 !px-1.5 !py-0 text-[10px] shrink-0">{{ row.worker_no }}</span>
                 </div>
-                <div class="text-xs text-muted-foreground mt-0.5">
+                <!-- 手机端把「笔数 + 起止 + 借支」压成一行并截断，避免日期换行把行高撑到 130px；
+                     桌面维持原来的两段式（括号里放起止日期），不跟着变。 -->
+                <div class="mt-0.5 truncate text-[11px] text-muted-foreground sm:hidden">
+                  {{ row.record_count }} 笔 · {{ row.earliest_date }}~{{ row.latest_date }}<template v-if="row.advance_count > 0"> · 借支 {{ row.advance_count }} 笔</template>
+                </div>
+                <div class="mt-0.5 hidden text-xs text-muted-foreground sm:block">
                   {{ row.record_count }} 笔记工（{{ row.earliest_date }} ~ {{ row.latest_date }}）
                   <template v-if="row.advance_count > 0">· 借支 {{ row.advance_count }} 笔</template>
                 </div>
               </div>
-              <div class="text-right shrink-0 mr-1">
-                <div class="text-xs text-muted-foreground">应发 {{ fmtMoney(row.work_amount_cents) }}</div>
-                <div v-if="row.advance_amount_cents > 0" class="text-xs text-red-500">借支 -{{ fmtMoney(row.advance_amount_cents) }}</div>
-                <div class="font-extrabold tabular-nums" :class="row.payable_cents < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'">
-                  实发 {{ fmtMoney(row.payable_cents) }}
+              <div class="shrink-0 text-right">
+                <div class="text-[10px] text-muted-foreground sm:text-xs">应发 {{ fmtMoney(row.work_amount_cents) }}</div>
+                <div v-if="row.advance_amount_cents > 0" class="text-[10px] text-red-500 sm:text-xs">借支 -{{ fmtMoney(row.advance_amount_cents) }}</div>
+                <div class="text-sm font-extrabold tabular-nums sm:text-base" :class="row.payable_cents < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'">
+                  {{ fmtMoney(row.payable_cents) }}
                 </div>
               </div>
-              <button v-if="isBoss" class="btn-brand !px-4 !py-2 text-xs shrink-0" @click="openConfirm(row)">结算</button>
+              <button v-if="isBoss" class="btn-brand !px-2.5 !py-1 text-xs shrink-0 sm:!px-4 sm:!py-2" @click="openConfirm(row)">结算</button>
             </div>
           </div>
         </div>
@@ -108,8 +113,8 @@
       <div class="surface rounded-2xl overflow-hidden">
         <div v-if="dueRows.length === 0 && !dueError" class="empty-state"><p>没有欠薪，全部结清 🎉</p></div>
         <div v-else class="divide-y divide-border">
-          <RouterLink v-for="d in dueRows" :key="d.settlement_id" :to="`/admin/settlements/${d.settlement_id}`" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3 hover:bg-muted/50">
-            <span class="w-10 h-10 rounded-xl bg-red-400/15 text-red-500 flex items-center justify-center text-lg shrink-0">💰</span>
+          <RouterLink v-for="d in dueRows" :key="d.settlement_id" :to="`/admin/settlements/${d.settlement_id}`" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3 hover:bg-muted/50">
+            <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-red-400/15 text-red-500 flex items-center justify-center text-lg shrink-0">💰</span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="font-semibold text-foreground truncate">{{ d.worker_name }}</span>
@@ -145,8 +150,8 @@
       <div class="surface rounded-2xl overflow-hidden">
         <div v-if="settled.length === 0" class="empty-state"><p>还没有结算记录</p></div>
         <div v-else class="divide-y divide-border">
-          <RouterLink v-for="s in settled" :key="s.id" :to="`/admin/settlements/${s.id}`" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3 hover:bg-muted/50">
-            <span class="w-10 h-10 rounded-xl bg-emerald-400/15 text-emerald-500 flex items-center justify-center text-lg shrink-0">✅</span>
+          <RouterLink v-for="s in settled" :key="s.id" :to="`/admin/settlements/${s.id}`" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3 hover:bg-muted/50">
+            <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-emerald-400/15 text-emerald-500 flex items-center justify-center text-lg shrink-0">✅</span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-1.5 min-w-0">
                 <span class="font-semibold text-foreground truncate">{{ s.worker_name }}</span>
@@ -388,7 +393,7 @@ async function settleProject(p: UnsettledProjectRow) {
   // 老后端没这个字段时才退回预览接口 / 借支列表去数。
   const loose = (p.loose_advance_count ?? 0) > 0 ? (p.loose_advance_count as number) : await looseAdvanceCountFor(p)
   const looseText = loose > 0 ? `\n另有 ${loose} 笔未指定工地的借支将在按人结算时抵扣。` : ''
-  askConfirm('按项目结算', `按项目结算「${p.project_name}」？\n只结算该工地的记工，并只抵扣该工地的借支，共 ${p.record_count} 笔。${looseText}`, async () => {
+  askConfirm('按项目结算', `按项目结算「${p.project_name}」？\n只结算该工地的记工，并只抵扣该工地的借支，共 ${p.worker_count} 名工人、${p.record_count} 笔记工。${looseText}`, async () => {
     saving.value = true
     try {
       const res = await batchSettlement({ start, end, project_id: p.project_id, note: `${p.project_name} 结算` })

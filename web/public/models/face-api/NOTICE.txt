@@ -1,0 +1,16 @@
+Face recognition model assets
+
+Package: @vladmandic/face-api@1.7.15 (MIT)
+Source: https://github.com/vladmandic/face-api
+Model files: ssd_mobilenetv1_model, face_landmark_68_model, face_recognition_model
+
+Upstream notices:
+- dlib face recognition model: CC0 (https://github.com/davisking/dlib-models)
+- SSD MobileNet V1 face detector: Apache-2.0 (https://github.com/yeephycho/tensorflow-face-detection)
+- The face-api package is distributed under the MIT license.
+
+TensorFlow.js WASM backend: @tensorflow/tfjs-backend-wasm@4.22.0 (Apache-2.0)
+Source: https://github.com/tensorflow/tfjs
+
+These assets are self-hosted with the application. No runtime request is made to a public CDN.
+Biometric templates are stored only in the user's browser IndexedDB and are never uploaded by this feature.

@@ -1,9 +1,14 @@
 package sysconfig
 
 import (
+	"bytes"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 
+	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
 	"smallgo/server/database"
@@ -153,8 +158,8 @@ func TestInitDefaultConfigsPreservesAdminEdits(t *testing.T) {
 	if err := db.Model(&database.SystemConfig{}).Where("user_id = 0").Count(&count).Error; err != nil {
 		t.Fatal(err)
 	}
-	if count != 7 {
-		t.Fatalf("system config rows = %d, want 7 (no duplicates)", count)
+	if count != 8 {
+		t.Fatalf("system config rows = %d, want 8 (no duplicates)", count)
 	}
 }
 
@@ -229,5 +234,57 @@ func TestValidateAcceptsValidValues(t *testing.T) {
 		if err := Validate(tc.def, tc.value); err != nil {
 			t.Fatalf("%s: Validate(%q) = %v", tc.name, tc.value, err)
 		}
+	}
+}
+
+// TestUpdateConfigAllowsEmptyStringValue 恢复默认图标会显式提交空串，不能被 required 拦截。
+func TestUpdateConfigAllowsEmptyStringValue(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := setupTestDB(t)
+	if err := InitDefaultConfigs(db); err != nil {
+		t.Fatal(err)
+	}
+	r := gin.New()
+	r.Use(func(c *gin.Context) {
+		c.Set("userID", uint(1))
+		c.Set("role", "admin")
+		c.Next()
+	})
+	group := r.Group("/api")
+	RegisterRoutes(group, group, group, db)
+
+	body := bytes.NewBufferString(`{"key":"site_icon","value":""}`)
+	req := httptest.NewRequest(http.MethodPut, "/api/configs", body)
+	req.Header.Set("Content-Type", "application/json")
+	recorder := httptest.NewRecorder()
+	r.ServeHTTP(recorder, req)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("空串配置更新失败: %d %s", recorder.Code, recorder.Body.String())
+	}
+	var out map[string]interface{}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if out["code"].(float64) != 0 {
+		t.Fatalf("空串配置更新返回业务错误: %s", recorder.Body.String())
+	}
+	value, err := GetConfig(db, "site_icon", 0)
+	if err != nil || value != "" {
+		t.Fatalf("site_icon 未清空: %q %v", value, err)
+	}
+}
+
+// TestGetUserConfigsHidesInternalKeys 用户配置列表不能泄露 internal 运行状态。
+func TestGetUserConfigsHidesInternalKeys(t *testing.T) {
+	db := setupTestDB(t)
+	if err := InitDefaultConfigs(db); err != nil {
+		t.Fatal(err)
+	}
+	configs, err := GetUserConfigs(db, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := configs["jwt_secret"]; ok {
+		t.Fatal("internal jwt_secret 不应出现在用户配置列表")
 	}
 }

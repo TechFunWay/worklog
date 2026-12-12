@@ -5,8 +5,8 @@ import request from './request'
 
 // amount 赞赏金额（元），随 donate_support 事件上报到统计端点，
 // 由接收端记录到赞赏流水；缺省 0 表示未填写。
-export function donateSupport(amount?: number) {
+export function donateSupport() {
   return request.post<{ code: number; message: string; data: { ok: boolean } }>('/api/donate/support', {
-    amount: amount && amount > 0 ? amount : 0,
+    amount: 0,
   })
 }

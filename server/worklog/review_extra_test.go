@@ -879,9 +879,26 @@ func TestReviewBatchAtomicAndScope(t *testing.T) {
 		t.Fatalf("整批失败时未处理记录被改动: %+v", got)
 	}
 
-	// 组长可以审核老板数据集；员工不行。
+	// 组长只能审核本班组的报工：员工王提交的可以，老板自己录的不行；员工完全不行。
+	var member3 Worker
+	{
+		var m TeamMember
+		if err := db.Where("team_id = ? AND user_id = ?", team.ID, 3).First(&m).Error; err == nil && m.WorkerID != nil {
+			db.First(&member3, *m.WorkerID)
+		}
+	}
+	inTeam := WorkRecord{
+		UserID: 1, WorkerID: member3.ID, Date: time.Now().Format("2006-01-02"),
+		Type: TypeDay, Quantity: "1", UnitPriceCents: 30000, AmountCents: 30000,
+		Status: RecordStatusPending, CreatedBy: 3,
+	}
+	if err := db.Create(&inTeam).Error; err != nil {
+		t.Fatalf("create in-team pending: %v", err)
+	}
+	w, out = xtApprove(t, r, 2, []uint{inTeam.ID})
+	mustOK(t, w, out, "leader approve team member record")
 	w, out = xtApprove(t, r, 2, []uint{pendings[3].ID})
-	mustOK(t, w, out, "leader approve")
+	xtWantFail(t, w, out, "leader cannot approve boss-created record")
 	w, out = xtApprove(t, r, 3, []uint{pendings[2].ID})
 	xtWantCode(t, w, http.StatusForbidden, "worker approve")
 
@@ -1326,84 +1343,6 @@ func TestWorkerReviewEconomics(t *testing.T) {
 }
 
 // ---- 10. 组长建档案的数据集归属 ----
-
-// TestLeaderCreatedWorkerAndPieceDataset 防回归：组长建的工人/计件项目必须归班组老板
-// 数据集（createWorker/createPieceItem 曾用 currentUID，导致组长建完自己都用不了）。
-func TestLeaderCreatedWorkerAndPieceDataset(t *testing.T) {
-	r, db := setupTest(t)
-	bindLeader(t, db, 2) // user2 是 uid1 班组的组长
-
-	// 组长建工人：requireManage 放行，但 createWorker 用 currentUID 落 UserID。
-	w, out := doReq(r, http.MethodPost, "/api/worklog/workers", 2, map[string]interface{}{"name": "组长建的人"})
-	workerData := mustOK(t, w, out, "leader create worker")
-	var storedWorker Worker
-	if err := db.First(&storedWorker, uint(workerData["id"].(float64))).Error; err != nil {
-		t.Fatalf("load leader worker: %v", err)
-	}
-	if storedWorker.UserID != 1 {
-		t.Fatalf("组长创建的工人 user_id=%d，期望归属班组老板 1（否则组长建完自己也无法用于记工）", storedWorker.UserID)
-	}
-	for _, uid := range []int{1, 2} {
-		w, out = doReq(r, http.MethodGet, "/api/worklog/workers", uid, nil)
-		found := false
-		for _, it := range mustOKList(t, w, out, "list workers") {
-			if it.(map[string]interface{})["name"] == "组长建的人" {
-				found = true
-			}
-		}
-		if !found {
-			t.Fatalf("uid=%d 看不到组长建的工人（应归班组老板数据集）", uid)
-		}
-	}
-
-	// 组长建计件项目同理（归属错），且建完自己也用不了。
-	w, out = doReq(r, http.MethodPost, "/api/worklog/piece-items", 2, map[string]interface{}{
-		"name": "组长建的产品", "unit": "件", "unit_price_cents": 100,
-	})
-	pieceData := mustOK(t, w, out, "leader create piece item")
-	var storedPiece PieceItem
-	if err := db.First(&storedPiece, uint(pieceData["id"].(float64))).Error; err != nil {
-		t.Fatalf("load leader piece: %v", err)
-	}
-	if storedPiece.UserID != 1 {
-		t.Fatalf("组长创建的计件项目 user_id=%d，期望归属班组老板 1", storedPiece.UserID)
-	}
-	batchDate := time.Now().Format("2006-01-02")
-	w, out = doReq(r, http.MethodPost, "/api/worklog/records/batch", 2, map[string]interface{}{
-		"date": batchDate, "piece_item_id": pieceData["id"],
-		"rows": []map[string]interface{}{{"worker_id": storedWorker.ID, "quantity": "1"}},
-	})
-	mustOK(t, w, out, "leader batch with team archives")
-	w, out = doReq(r, http.MethodPost, "/api/worklog/records/batch", 1, map[string]interface{}{
-		"date": batchDate, "piece_item_id": pieceData["id"],
-		"rows": []map[string]interface{}{{"worker_id": storedWorker.ID, "quantity": "2"}},
-	})
-	mustOK(t, w, out, "boss batch with leader archives")
-
-	// 对照：工地的创建用的是 scopeUser，归属正确（说明工人/计件项目是漏改，不是设计）。
-	w, out = doReq(r, http.MethodPost, "/api/worklog/projects", 2, map[string]interface{}{"name": "组长建的工地"})
-	projectData := mustOK(t, w, out, "leader create project")
-	var storedProject Project
-	if err := db.First(&storedProject, uint(projectData["id"].(float64))).Error; err != nil {
-		t.Fatalf("load leader project: %v", err)
-	}
-	if storedProject.UserID != 1 {
-		t.Fatalf("组长创建的工地 user_id=%d，期望归属班组老板 1", storedProject.UserID)
-	}
-	w, out = doReq(r, http.MethodGet, "/api/worklog/projects", 1, nil)
-	found := false
-	for _, it := range mustOKList(t, w, out, "boss list projects") {
-		if it.(map[string]interface{})["name"] == "组长建的工地" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("老板看不到组长创建的工地")
-	}
-}
-
-// ---- 11. 审核列表与汇总口径 ----
-
 func TestReviewListFiltersAndSummary(t *testing.T) {
 	r, db := setupTest(t)
 	wid := xtCreateWorker(t, r, 1, "甲")

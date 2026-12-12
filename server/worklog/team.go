@@ -3,6 +3,7 @@ package worklog
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"gorm.io/gorm"
 	"smallgo/server/database"
 	"smallgo/server/response"
+	"smallgo/server/utils"
 )
 
 // Team 班组：老板创建，成员凭邀请码加入。班组业务数据归属老板账号（user_id）。
@@ -73,11 +75,21 @@ type access struct {
 	TeamName       string
 	ReviewRequired bool  // 员工应用内提交的记工需审核
 	SelfWorkerID   *uint // worker 角色绑定的工人档案
+	LoadErr        error // 权限上下文查询失败时禁止按老板处理
 }
 
 func (a *access) isBoss() bool    { return a.Role == RoleBoss }
 func (a *access) canManage() bool { return a.Role == RoleBoss || a.Role == RoleLeader }
-func (a *access) inTeam() bool    { return a.TeamID != nil }
+
+// canEditArchive 表示能不能改「档案与钱」：工人档案（含日薪/时薪/月薪/补贴）、
+// 工地与工地单人价、计件项目、借支、班次规则、结算与付款。
+//
+// 使用指南的权限表写明组长「档案 / 统计 / 导出：查看为主」「结算：只查看」，
+// 所以这些写操作一律只给老板；组长仍可记工、批量报工、扫码建码、审核本班组报工。
+// 组长记工时也不允许自带单价/补贴/扣款（见 createRecord 的清理逻辑），
+// 否则「不能改档案工资」会被「记工时手填一个更高的价」绕过。
+func (a *access) canEditArchive() bool { return a.isBoss() }
+func (a *access) inTeam() bool         { return a.TeamID != nil }
 
 // loadAccess 解析当前用户的访问上下文。多班组下保持"第一个自有班组"作为
 // 默认上下文（业务数据归属不变，仍按 owner 账号取数）；需要指定班组的新接口
@@ -90,6 +102,10 @@ func loadAccess(db *gorm.DB, uid uint) *access {
 		ac.TeamID = &owned.ID
 		ac.TeamName = owned.Name
 		ac.ReviewRequired = owned.ReviewRequired
+		return ac
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		ac.Role = ""
+		ac.LoadErr = err
 		return ac
 	}
 	// 我加入的班组
@@ -104,7 +120,15 @@ func loadAccess(db *gorm.DB, uid uint) *access {
 			ac.ReviewRequired = team.ReviewRequired
 			ac.SelfWorkerID = member.WorkerID
 			return ac
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			ac.Role = ""
+			ac.LoadErr = err
+			return ac
 		}
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		ac.Role = ""
+		ac.LoadErr = err
+		return ac
 	}
 	return ac
 }
@@ -137,6 +161,10 @@ func (a *access) workerUnbound() bool {
 }
 
 func requireManage(ac *access) bool { return ac.canManage() }
+
+// canEditArchive 是包级快捷判断，配合各 handler 里 `canEditArchive(loadAccess(...))`
+// 的写法；ac 为空（权限上下文加载失败）时按无权处理，避免误放行。
+func canEditArchive(ac *access) bool { return ac != nil && ac.canEditArchive() }
 
 func genInviteCode() string {
 	b := make([]byte, 4)
@@ -589,6 +617,67 @@ func addTeamMember(db *gorm.DB) gin.HandlerFunc {
 		member.DailyWageCents = worker.DailyWageCents
 		member.HourlyWageCents = worker.HourlyWageCents
 		response.Success(c, gin.H{"member": member, "worker": worker})
+	}
+}
+
+// searchInviteUsers 按用户名搜索可邀请加入班组的系统用户（老板用）。
+// 返回 id/username/status；不做班组归属过滤——前端展示全部命中，
+// 添加时由 addTeamMember 校验「已在当前班组/已在其他班组」并给出明确错误。
+func searchInviteUsers(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		uid := currentUID(c)
+		q := strings.TrimSpace(c.Query("q"))
+		if q == "" {
+			response.Success(c, gin.H{"users": []gin.H{}})
+			return
+		}
+		teamID := uint(utils.Atoi(c.Query("team_id"), 0))
+		var team Team
+		if teamID == 0 || db.Where("id = ? AND owner_user_id = ?", teamID, uid).First(&team).Error != nil {
+			response.ErrorForbidden(c, "班组不存在或你不是该班组老板")
+			return
+		}
+		// 只搜自己名下没有的：用户名模糊匹配，最多 20 条；排除自己。
+		var users []database.User
+		if err := db.Where("username LIKE ? AND id <> ?", "%"+q+"%", uid).
+			Order("username ASC").Limit(20).Find(&users).Error; err != nil {
+			response.ErrorInternal(c, "搜索失败")
+			return
+		}
+		// 标记每个用户当前是否已在某个班组（任意班组都标，方便前端提示）。
+		ids := make([]uint, 0, len(users))
+		for _, u := range users {
+			ids = append(ids, u.ID)
+		}
+		joined := map[uint]string{}
+		if len(ids) > 0 {
+			var members []TeamMember
+			db.Where("user_id IN ? AND status = ?", ids, "active").Find(&members)
+			teamNames := map[uint]string{}
+			tids := make([]uint, 0, len(members))
+			for _, m := range members {
+				tids = append(tids, m.TeamID)
+			}
+			if len(tids) > 0 {
+				var ts []Team
+				db.Where("id IN ?", tids).Find(&ts)
+				for _, t := range ts {
+					teamNames[t.ID] = t.Name
+				}
+			}
+			for _, m := range members {
+				joined[m.UserID] = teamNames[m.TeamID]
+			}
+		}
+		out := make([]gin.H, 0, len(users))
+		for _, u := range users {
+			item := gin.H{"id": u.ID, "username": u.Username, "status": u.Status}
+			if name, ok := joined[u.ID]; ok {
+				item["joined_team"] = name
+			}
+			out = append(out, item)
+		}
+		response.Success(c, gin.H{"users": out})
 	}
 }
 

@@ -29,7 +29,12 @@ APP_NAME="techfunway-worklog"
 IMAGE_NAME="techfunways/worklog"
 RELEASE_DIR="${PROJECT_DIR}/release/${VERSION}"
 BUILDER_NAME="${BUILDER_NAME:-worklog-multiarch}"
-OCI_FILE="${RELEASE_DIR}/${APP_NAME}-${VERSION}-multiarch.oci.tar"
+OCI_FILE="${RELEASE_DIR}/${APP_NAME}-${VERSION}-docker-multiarch.oci.tar"
+# 基础镜像与 apk 源都可覆盖：本机直连 registry-1.docker.io 与阿里云 apk 源都不通时，
+# 用加速源构建（默认值保持原行为不变）。
+#   BASE_IMAGE=docker.m.daocloud.io/library/alpine:3.20 ./scripts/build-docker-multi.sh
+BASE_IMAGE="${BASE_IMAGE:-alpine:3.20}"
+APK_MIRROR="${APK_MIRROR:-}"
 
 # build-all.sh 压缩后即清理中间目录；Docker 构建需要 linux 平台目录，
 # 缺失时从对应的 tar.gz 解包，用完在脚本末尾清理
@@ -72,7 +77,8 @@ cd "${RELEASE_DIR}"
 # 创建 Dockerfile：沿用仓库 Dockerfile 的运行时形态（alpine + 静态二进制 +
 # 静态前端），二进制直接取 build-all.sh 的产物，避免 buildx 内重复编译
 cat > Dockerfile << EOF
-FROM alpine:3.20
+ARG BASE_IMAGE=alpine:3.20
+FROM \${BASE_IMAGE}
 
 ARG TARGETARCH
 ARG VERSION
@@ -82,8 +88,11 @@ LABEL org.opencontainers.image.description="记工记账应用 — 按天/按时
 LABEL org.opencontainers.image.version="\${VERSION}"
 LABEL org.opencontainers.image.source="https://github.com/TechFunWay/worklog"
 
-# apk 源换阿里云镜像，避免官方 CDN 卡死（同 build-fnpack.sh 的处理）
-RUN sed -i "s#https://dl-cdn.alpinelinux.org#https://mirrors.aliyun.com#" /etc/apk/repositories \\
+# apk 源：默认用官方 CDN；网络不通时传 APK_MIRROR=https://mirrors.tuna.tsinghua.edu.cn 覆盖。
+# 之前硬写阿里云，实测该源在本机网络下直接连不上（curl 000），会让整个镜像构建失败，
+# 所以改成可选参数、默认官方源（2026-12-12 v0.8.0 打包时踩到）
+ARG APK_MIRROR=""
+RUN if [ -n "\${APK_MIRROR}" ]; then sed -i "s#https://dl-cdn.alpinelinux.org#\${APK_MIRROR}#" /etc/apk/repositories; fi \\
     && apk add --no-cache ca-certificates tzdata \\
     && adduser -D -u 1000 appuser
 
@@ -99,7 +108,8 @@ EXPOSE 8909
 VOLUME ["/app/data"]
 
 HEALTHCHECK --interval=30s --timeout=3s --retries=3 \\
-  CMD wget -qO- http://localhost:8909/api/version || exit 1
+  # 同 Dockerfile：健康检查必须能反映数据库状态，用 /api/health
+  CMD wget -qO- http://localhost:8909/api/health || exit 1
 
 ENTRYPOINT ["./worklog"]
 CMD ["-data-dir", "/app/data", "-web-dir", "./static/dist"]
@@ -112,6 +122,8 @@ if [ "${SKIP_OCI}" != "1" ]; then
         --platform linux/amd64,linux/arm64 \
         --output "type=oci,dest=${OCI_FILE}" \
         --build-arg VERSION=${VERSION} \
+        --build-arg BASE_IMAGE="${BASE_IMAGE}" \
+        --build-arg APK_MIRROR="${APK_MIRROR}" \
         -t "${IMAGE_NAME}:${VERSION}" \
         -t "${IMAGE_NAME}:latest" \
         .
@@ -127,6 +139,8 @@ if [ "${PUSH}" = "1" ]; then
         --platform linux/amd64,linux/arm64 \
         --push \
         --build-arg VERSION=${VERSION} \
+        --build-arg BASE_IMAGE="${BASE_IMAGE}" \
+        --build-arg APK_MIRROR="${APK_MIRROR}" \
         -t "${IMAGE_NAME}:${VERSION}" \
         -t "${IMAGE_NAME}:latest" \
         .
@@ -147,6 +161,6 @@ echo ""
 [ "${SKIP_OCI}" = "1" ] || echo "✅ 多平台 OCI 归档完成: ${OCI_FILE}"
 [ "${PUSH}" = "1" ] && echo "✅ 已推送 Docker Hub: ${IMAGE_NAME}:${VERSION} / ${IMAGE_NAME}:latest（amd64 + arm64 合并 manifest）"
 echo ""
-[ "${SKIP_OCI}" = "1" ] || echo "  目标机器载入: docker load -i ${APP_NAME}-${VERSION}-multiarch.oci.tar"
+[ "${SKIP_OCI}" = "1" ] || echo "  目标机器载入: docker load -i ${APP_NAME}-${VERSION}-docker-multiarch.oci.tar"
 echo "  本地镜像: ${IMAGE_NAME}:${VERSION} / ${IMAGE_NAME}:latest（含合并 manifest）"
 echo ""

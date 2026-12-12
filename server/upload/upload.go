@@ -14,8 +14,9 @@ import (
 	"github.com/google/uuid"
 )
 
-// MaxUploadSize is the largest accepted upload (bytes). Adjust as needed.
-const MaxUploadSize = 20 << 20 // 20 MiB
+// MaxUploadSize 与前端应用图标上传上限保持一致（2 MiB）。通用上传接口
+// 仅用于应用图标，不需要接受 20MB 文件。
+const MaxUploadSize = 2 << 20 // 2 MiB
 const maxUploadRequestSize = MaxUploadSize + (1 << 20)
 
 var allowedImageTypes = map[string]string{

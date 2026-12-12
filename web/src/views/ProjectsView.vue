@@ -2,7 +2,7 @@
   <div class="page-container animate-fade-in">
     <PageHeader title="工地管理" description="记工时选一下工地，统计可按工地筛选；工地默认单价与补贴会自动带出">
       <template #actions>
-        <button class="btn-brand" @click="openForm()">添加工地</button>
+        <button v-if="isBoss" class="btn-brand" @click="openForm()">添加工地</button>
       </template>
     </PageHeader>
 
@@ -12,8 +12,8 @@
       <template v-else>
         <!-- 桌面：行布局 -->
         <div class="hidden md:block divide-y divide-border">
-          <div v-for="p in projects" :key="p.id" class="p-3 sm:p-4 flex items-center gap-2.5 sm:gap-3">
-            <span class="w-10 h-10 rounded-xl bg-teal-400/15 text-teal-500 flex items-center justify-center text-lg shrink-0">🏗️</span>
+          <div v-for="p in projects" :key="p.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
+            <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-teal-400/15 text-teal-500 flex items-center justify-center text-lg shrink-0">🏗️</span>
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
                 <span class="font-semibold text-foreground truncate">{{ p.name }}</span>
@@ -28,10 +28,10 @@
               </div>
             </div>
             <div class="flex gap-1.5 shrink-0">
-              <button class="btn-ghost !px-3 !py-2 text-xs" @click="openForm(p)">编辑</button>
-              <button class="btn-ghost !px-3 !py-2 text-xs whitespace-nowrap" @click="openPrices(p)">工人单价</button>
-              <button class="btn-ghost !px-3 !py-2 text-xs" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
-              <button class="btn-ghost !px-3 !py-2 text-xs !text-red-500" @click="remove(p)">删除</button>
+              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="openForm(p)">编辑</button>
+              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs whitespace-nowrap" @click="openPrices(p)">工人单价</button>
+              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
+              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs !text-red-500" @click="remove(p)">删除</button>
             </div>
           </div>
         </div>
@@ -56,10 +56,10 @@
               </div>
             </div>
             <div class="mt-1.5 flex gap-1.5">
-              <button class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="openForm(p)">编辑</button>
-              <button class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="openPrices(p)">工人单价</button>
-              <button class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
-              <button class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap !text-red-500" @click="remove(p)">删除</button>
+              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="openForm(p)">编辑</button>
+              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="openPrices(p)">工人单价</button>
+              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
+              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap !text-red-500" @click="remove(p)">删除</button>
             </div>
           </div>
         </div>
@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -116,6 +116,10 @@ import ProjectPricesModal from '../components/ProjectPricesModal.vue'
 import Toast from '../components/Toast.vue'
 import { listProjects, createProject, updateProject, deleteProject, MAX_SUBSIDY_CENTS, type Project } from '../api/worklog'
 import { centsToYuanInput, fmtYuanShort, yuanToCents } from '../utils/format'
+import { useWorklogStore } from '../stores/worklog'
+
+const store = useWorklogStore()
+const isBoss = computed(() => store.isBoss)
 
 const projects = ref<Project[]>([])
 const formOpen = ref(false)

@@ -17,6 +17,36 @@ ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT_DIR"
 
 # 逐文件清空并删除目录（避开执行环境的批量删除保护），与 build-fnpack.sh 保持一致
+sanitize_zip_metadata() {
+  local archive=$1
+  # mkzip.py 负责中文文件名编码；这里再把时间、权限、扩展字段等元数据固定，
+  # 保证同一份代码重复打包得到的 zip 可比对。
+  python3 - "$archive" <<'PY'
+import os
+import sys
+import zipfile
+
+archive = sys.argv[1] + ".zip"
+tmp = archive + ".sanitized"
+with zipfile.ZipFile(archive, "r") as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+    dst.comment = b""
+    for info in src.infolist():
+        name = info.filename
+        basename = name.rsplit("/", 1)[-1]
+        if basename == ".DS_Store" or basename.startswith("._"):
+            continue
+        clean = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+        clean.compress_type = zipfile.ZIP_DEFLATED
+        clean.create_system = 0
+        clean.external_attr = 0x10 if info.is_dir() else 0x20
+        clean.internal_attr = 0
+        clean.extra = b""
+        clean.comment = b""
+        dst.writestr(clean, src.read(info))
+os.replace(tmp, archive)
+PY
+}
+
 safeclean() {
   [ -d "$1" ] || return 0
   find "$1" -type f -print0 | while IFS= read -r -d '' f; do rm -f "$f"; done
@@ -56,23 +86,39 @@ PLATFORMS=(
 
 for PLATFORM in "${PLATFORMS[@]}"; do
   IFS="/" read -r GOOS GOARCH <<< "$PLATFORM"
-  OUTPUT_NAME="${PACKAGE_PREFIX}-${VERSION}-${GOOS}-${GOARCH}"
+  # 产物文件名里的系统名：Go 的 GOOS 叫 darwin，但用户只认 macos，
+  # 产物一律写成 macos（2026-12-02 用户定调，全部应用统一）。
+  LABEL="${GOOS/darwin/macos}"
+  OUTPUT_NAME="${PACKAGE_PREFIX}-${VERSION}-${LABEL}-${GOARCH}"
 
   echo "Building ${OUTPUT_NAME}..."
 
   if [ "$GOOS" = "linux" ]; then
-    # Linux 目标用 golang:alpine 容器编译（musl + 静态链接），容器缓存复用
-    docker run --rm \
-      -v "${ROOT_DIR}/server:/src" \
-      -v "go-build-cache:/root/.cache/go-build" \
-      -v "go-mod-cache:/go/pkg/mod" \
-      -w /src \
-      --platform "linux/${GOARCH}" \
-      -e "LDFLAGS=${LDFLAGS}" \
-      -e "GOARCH=${GOARCH}" \
-      golang:1.26-alpine \
-      sh -c 'sed -i "s#https://dl-cdn.alpinelinux.org#https://mirrors.aliyun.com#" /etc/apk/repositories && for i in 1 2 3; do apk add --no-cache gcc musl-dev && break; echo "apk retry $i"; sleep 5; done && CGO_ENABLED=1 go build -ldflags "$LDFLAGS -extldflags -static" -o worklog-linux-${GOARCH} .'
-    mv "server/worklog-linux-${GOARCH}" "server/${OUTPUT_NAME}"
+    # Linux 交叉编译用本机 zig cc，**不再用 Docker 编译 Go**（2026-12-06 用户定调）：
+    # Apple Silicon 上 docker --platform linux/amd64 是 QEMU 全模拟，go build 会随机
+    # SIGSEGV（工记 v0.7.3 实测连续 4 次崩在 cmd/go/internal/modindex）；
+    # Docker 只留给镜像构建（build-docker*）。
+    if [ -z "${ZIG:-}" ]; then
+      for cand in "$ROOT_DIR"/../tmp/tools/zig-*/zig "$HOME/tools/zig/zig" "$(command -v zig 2>/dev/null || true)"; do
+        if [ -x "$cand" ]; then ZIG="$cand"; break; fi
+      done
+    fi
+    if [ -z "${ZIG:-}" ] || [ ! -x "$ZIG" ]; then
+      echo "错误：未找到 zig（brew install zig，或设 ZIG=/path/to/zig）"
+      exit 1
+    fi
+    export GOCACHE="${GOCACHE:-$ROOT_DIR/../tmp/tools/go-build-cache}"
+    export ZIG_GLOBAL_CACHE_DIR="${ZIG_GLOBAL_CACHE_DIR:-$ROOT_DIR/../tmp/tools/zig-cache}"
+    export ZIG_LOCAL_CACHE_DIR="${ZIG_LOCAL_CACHE_DIR:-$ROOT_DIR/../tmp/tools/zig-cache-local}"
+    mkdir -p "$GOCACHE" "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR"
+    case "$GOARCH" in
+      amd64) ZIG_TARGET="x86_64-linux-musl" ;;
+      arm64) ZIG_TARGET="aarch64-linux-musl" ;;
+      *) echo "错误：不支持的 Linux 架构：$GOARCH" >&2; exit 1 ;;
+    esac
+    ( cd "$ROOT_DIR/server" && \
+      CGO_ENABLED=1 GOOS=linux GOARCH="$GOARCH" CC="$ZIG cc -target $ZIG_TARGET" \
+        go build -ldflags "${LDFLAGS} -extldflags -static" -o "${OUTPUT_NAME}" . )
   elif [ "$GOOS" = "windows" ]; then
     (cd server && \
       CGO_ENABLED=1 \
@@ -102,11 +148,24 @@ for PLATFORM in "${PLATFORMS[@]}"; do
   fi
   cp -R server/static/dist "${BUILD_DIR}/${OUTPUT_NAME}/static/dist"
 
+  # 包内带上启动脚本：Windows 双击启动.bat（首次进 setup，以后后台启动），
+  # macOS/Linux 用 setup.sh / start.sh / stop.sh / restart.sh / status.sh。
+  # 裸 exe 双击既没窗口也没提示，是最主要的流失点。
+  if [ "$GOOS" = "windows" ]; then
+    cp scripts/windows/启动.bat scripts/windows/setup.bat scripts/windows/停止.bat scripts/windows/使用说明.txt "${BUILD_DIR}/${OUTPUT_NAME}/"
+    python3 "${ROOT_DIR}/scripts/fixed_crlf.py" "${BUILD_DIR}/${OUTPUT_NAME}"
+  else
+    cp scripts/unix/*.sh "${BUILD_DIR}/${OUTPUT_NAME}/"
+    chmod 755 "${BUILD_DIR}/${OUTPUT_NAME}"/*.sh
+  fi
+
   find "${BUILD_DIR}/${OUTPUT_NAME}" -name '.DS_Store' -delete
 
   cd "${ROOT_DIR}/${BUILD_DIR}"
   if [ "$GOOS" = "windows" ]; then
-    zip -qr "${OUTPUT_NAME}.zip" "${OUTPUT_NAME}"
+    # 中文文件名必须带 UTF-8 标志位；Info-ZIP 不置该位，Windows 解压出来是乱码。
+    python3 "${ROOT_DIR}/scripts/mkzip.py" . "${OUTPUT_NAME}"
+    sanitize_zip_metadata "${OUTPUT_NAME}"
   else
     COPYFILE_DISABLE=1 tar czf "${OUTPUT_NAME}.tar.gz" "${OUTPUT_NAME}"
   fi
@@ -131,5 +190,11 @@ fi
 sed "s|techfunways/worklog:latest|techfunways/worklog:${VERSION}|" deploy/docker-compose.yml > "${BUILD_DIR}/docker-compose.yml"
 cp deploy/docker-compose.latest.yml "${BUILD_DIR}/docker-compose.latest.yml"
 echo "Copied docker-compose.yml and docker-compose.latest.yml"
+
+# 目录说明：告诉用户每个文件是什么、哪个能装飞牛（2026-12-02 实测有用户
+# 把 docker-multiarch.oci.tar 当飞牛安装包导入，报「格式错误」）。
+if [ -f "${ROOT_DIR}/scripts/RELEASE-README.txt" ]; then
+  cp "${ROOT_DIR}/scripts/RELEASE-README.txt" "${BUILD_DIR}/"
+fi
 
 echo "All builds completed in ${BUILD_DIR}/"

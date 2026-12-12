@@ -55,6 +55,9 @@ func handleGetUserConfigMeta(db *gorm.DB) gin.HandlerFunc {
 		userID := c.GetUint("userID")
 		metas := make([]ConfigMeta, 0)
 		for _, def := range ListConfigs(ScopeUser) {
+			if def.Internal {
+				continue
+			}
 			value := def.Default
 			if v, err := GetConfig(db, def.Key, userID); err == nil {
 				value = v
@@ -108,8 +111,10 @@ func handleUpdateConfig(db *gorm.DB) gin.HandlerFunc {
 		userID := c.GetUint("userID")
 		isAdmin := c.GetString("role") == "admin"
 		var req struct {
-			Key   string `json:"key" binding:"required"`
-			Value string `json:"value" binding:"required"`
+			Key string `json:"key" binding:"required"`
+			// Value 允许空串：site_icon 等字符串配置需要「恢复默认」语义。
+			// bool/int/select 仍由 Validate 拒绝空值。
+			Value string `json:"value"`
 		}
 		if err := c.ShouldBindJSON(&req); err != nil {
 			response.ErrorBadRequest(c, "请求无效")
