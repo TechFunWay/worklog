@@ -6,7 +6,7 @@
         <div class="flex items-center justify-between">
           <div class="min-w-0">
             <div class="text-xs lg:text-sm text-muted-foreground truncate">用户总数</div>
-            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ total }}</div>
+            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ stats.total }}</div>
           </div>
           <div class="hidden lg:flex w-11 h-11 rounded-xl bg-brand-50 dark:bg-brand-500/15 text-brand-600 dark:text-brand-300 items-center justify-center">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-3.13a4 4 0 10-4-4 4 4 0 004 4z"/></svg>
@@ -17,7 +17,7 @@
         <div class="flex items-center justify-between">
           <div class="min-w-0">
             <div class="text-xs lg:text-sm text-muted-foreground truncate">管理员</div>
-            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ adminCount }}</div>
+            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ stats.admins }}</div>
           </div>
           <div class="hidden lg:flex w-11 h-11 rounded-xl bg-violet-50 dark:bg-violet-500/15 text-violet-600 dark:text-violet-300 items-center justify-center">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"/></svg>
@@ -28,7 +28,7 @@
         <div class="flex items-center justify-between">
           <div class="min-w-0">
             <div class="text-xs lg:text-sm text-muted-foreground truncate">已启用</div>
-            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ activeCount }}</div>
+            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ stats.active }}</div>
           </div>
           <div class="hidden lg:flex w-11 h-11 rounded-xl bg-emerald-50 dark:bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 items-center justify-center">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -39,7 +39,7 @@
         <div class="flex items-center justify-between">
           <div class="min-w-0">
             <div class="text-xs lg:text-sm text-muted-foreground truncate">已禁用</div>
-            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ Math.max(total - activeCount, 0) }}</div>
+            <div class="text-lg lg:text-2xl font-extrabold text-foreground mt-0.5 lg:mt-1">{{ stats.disabled }}</div>
           </div>
           <div class="hidden lg:flex w-11 h-11 rounded-xl bg-rose-50 dark:bg-rose-500/15 text-rose-600 dark:text-rose-300 items-center justify-center">
             <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"/></svg>
@@ -70,110 +70,67 @@
         </div>
       </div>
 
-      <!-- 桌面表格 -->
-      <div class="hidden md:block overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="text-left text-xs uppercase tracking-wider text-muted-foreground bg-muted/60">
-              <th class="py-3 px-3 sm:px-6 sm:py-3.5 font-semibold whitespace-nowrap">用户</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">角色</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">状态</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">创建时间</th>
-              <th class="py-3 px-3 sm:px-6 sm:py-3.5 font-semibold text-right whitespace-nowrap">操作</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="user in users" :key="user.id" class="hover:bg-muted/50 transition-colors">
-              <td class="py-3 px-3 sm:px-6 sm:py-3.5">
-                <div class="flex items-center gap-3">
-                  <div class="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0" :class="avatarClass(user.username)">
-                    {{ user.username.charAt(0).toUpperCase() }}
-                  </div>
-                  <div>
-                    <div class="font-semibold text-foreground">{{ user.username }}</div>
-                    <div class="text-xs text-muted-foreground">ID #{{ user.id }}</div>
-                  </div>
-                </div>
-              </td>
-              <td class="py-3 px-3 sm:px-4 sm:py-3.5">
-                <span v-if="user.role === 'admin'" class="badge bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
-                  <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.39 4.84L18 6.66l-4 3.9.94 5.5L10 13.5l-4.94 2.56.94-5.5-4-3.9 5.61-.82L10 1z"/></svg>
-                  管理员
-                </span>
-                <span v-else class="badge bg-muted text-muted-foreground">普通用户</span>
-              </td>
-              <td class="py-3 px-3 sm:px-4 sm:py-3.5">
-                <span v-if="user.status === 1" class="badge bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>启用
-                </span>
-                <span v-else class="badge bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-                  <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>禁用
-                </span>
-              </td>
-              <td class="py-3 px-3 sm:px-4 sm:py-3.5 text-muted-foreground whitespace-nowrap">{{ user.created_at }}</td>
-              <td class="py-3 px-3 sm:px-6 sm:py-3.5">
-                <div class="flex items-center justify-end gap-1">
-                  <button @click="openJoin(user)" title="加入班组" class="icon-btn hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-500/10">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
-                  </button>
-                  <button @click="handleToggleStatus(user)" :title="user.status === 1 ? '禁用' : '启用'" class="icon-btn hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10">
-                    <svg v-if="user.status === 1" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636"/></svg>
-                    <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
-                  </button>
-                  <button @click="handleResetPassword(user)" title="重置密码" class="icon-btn hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
-                  </button>
-                  <button @click="handleDelete(user)" title="删除" class="icon-btn hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
-                  </button>
-                </div>
-              </td>
-            </tr>
-            <tr v-if="users.length === 0">
-              <td colspan="5" class="py-16 text-center">
-                <div class="flex flex-col items-center gap-3 text-muted-foreground">
-                  <svg class="w-12 h-12 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-3.13a4 4 0 10-4-4 4 4 0 004 4z"/></svg>
-                  <span class="text-sm">暂无用户数据</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <!-- 手机端卡片列表：每条独立卡片，操作按钮内联可见 -->
-      <div class="md:hidden p-2 space-y-1.5">
-        <div v-for="user in users" :key="user.id" class="rounded-xl border border-border bg-surface/80 px-3 py-2.5 space-y-1.5">
+      <DataList :columns="columns" :rows="users" empty-text="暂无用户数据">
+        <template #mobile-title="{ row: user }">
           <div class="flex items-center gap-2.5">
-            <div class="w-9 h-9 rounded-full flex items-center justify-center text-white font-bold text-xs shrink-0" :class="avatarClass(user.username)">
-              {{ user.username.charAt(0).toUpperCase() }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-foreground truncate">{{ user.username }}</span>
-                <span v-if="user.status === 1" class="badge shrink-0 bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
-                  <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>启用
-                </span>
-                <span v-else class="badge shrink-0 bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
-                  <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span>禁用
-                </span>
-              </div>
-              <div class="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground mt-0.5">
-                <span>ID #{{ user.id }}</span>
-                <span v-if="user.role === 'admin'" class="text-violet-600 dark:text-violet-400">管理员</span>
-                <span>{{ user.created_at }}</span>
-              </div>
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" :class="avatarClass(user.username)">{{ user.username.charAt(0).toUpperCase() }}</div>
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-foreground">{{ user.username }}</div>
+              <div class="text-[11px] text-muted-foreground">ID #{{ user.id }}</div>
             </div>
           </div>
-          <div class="flex flex-wrap items-center gap-1.5">
+        </template>
+        <template #cell-user="{ row: user }">
+          <div class="flex items-center gap-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-xs font-bold text-white" :class="avatarClass(user.username)">{{ user.username.charAt(0).toUpperCase() }}</div>
+            <div class="min-w-0">
+              <div class="font-semibold text-foreground">{{ user.username }}</div>
+              <div class="text-xs text-muted-foreground">ID #{{ user.id }}</div>
+            </div>
+          </div>
+        </template>
+        <template #cell-role="{ row: user }">
+          <span v-if="user.role === 'admin'" class="badge bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.39 4.84L18 6.66l-4 3.9.94 5.5L10 13.5l-4.94 2.56.94-5.5-4-3.9 5.61-.82L10 1z"/></svg>
+            管理员
+          </span>
+          <span v-else class="badge bg-muted text-muted-foreground">普通用户</span>
+        </template>
+        <template #cell-status="{ row: user }">
+          <span v-if="user.status === 1" class="badge bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-emerald-500"></span>启用
+          </span>
+          <span v-else class="badge bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300">
+            <span class="h-1.5 w-1.5 rounded-full bg-rose-500"></span>禁用
+          </span>
+        </template>
+        <template #cell-created_at="{ row: user, mobile }">
+          <span class="whitespace-nowrap text-muted-foreground">{{ mobile ? String(user.created_at || '').slice(0, 10) : user.created_at }}</span>
+        </template>
+        <template #cell-actions="{ row: user, mobile }">
+          <template v-if="mobile">
             <button class="btn-ghost !px-3 min-h-11 text-xs" @click="openJoin(user)">加入班组</button>
             <button class="btn-ghost !px-3 min-h-11 text-xs" @click="handleToggleStatus(user)">{{ user.status === 1 ? '禁用' : '启用' }}</button>
             <button class="btn-ghost !px-3 min-h-11 text-xs" @click="handleResetPassword(user)">重置密码</button>
             <button class="btn-ghost !px-3 min-h-11 text-xs !text-red-500" @click="handleDelete(user)">删除</button>
-          </div>
-        </div>
-        <div v-if="users.length === 0" class="py-10 text-center text-sm text-muted-foreground">暂无用户数据</div>
-      </div>
+          </template>
+          <template v-else>
+            <button @click="openJoin(user)" title="加入班组" class="icon-btn hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-500/10">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+            </button>
+            <button @click="handleToggleStatus(user)" :title="user.status === 1 ? '禁用' : '启用'" class="icon-btn hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10">
+              <svg v-if="user.status === 1" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636"/></svg>
+              <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
+            </button>
+            <button @click="handleResetPassword(user)" title="重置密码" class="icon-btn hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-500/10">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"/></svg>
+            </button>
+            <button @click="handleDelete(user)" title="删除" class="icon-btn hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
+            </button>
+          </template>
+        </template>
+      </DataList>
 
       <div class="flex flex-wrap items-center justify-between gap-3 p-4 sm:px-6 border-t border-border">
         <div class="text-sm text-muted-foreground">
@@ -290,18 +247,30 @@
 import { ref, computed, onMounted } from 'vue'
 import { RouterLink } from 'vue-router'
 import Modal from '../components/Modal.vue'
+import DataList from '../components/DataList.vue'
+import type { ListColumn } from '../components/dataList'
 import SelectMenu from '../components/SelectMenu.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
-import { getUsers, toggleUserStatus, deleteUser, resetUserPassword } from '../api/user'
+import { getUsers, getUserStats, toggleUserStatus, deleteUser, resetUserPassword } from '../api/user'
 import { listTeams, addTeamMember, type TeamCard } from '../api/worklog'
 import { passwordValidationError } from '../utils/password'
 
 const users = ref<any[]>([])
+// 桌面表格列；手机卡片展示用户、角色、创建时间与操作。
+const columns: ListColumn[] = [
+  { key: 'user', label: '用户', role: 'title', mobile: 'hide' },
+  { key: 'role', label: '角色' },
+  { key: 'status', label: '状态', role: 'status', width: '96px' },
+  { key: 'created_at', label: '创建时间' },
+  { key: 'actions', label: '操作', role: 'actions', width: '190px' },
+]
 const search = ref('')
 const page = ref(1)
 const pageSize = ref(10)
 const total = ref(0)
+// 顶部四张卡片用服务端全局统计：不能用当前页/搜索结果算，否则一搜索总数就变小。
+const stats = ref({ total: 0, admins: 0, active: 0, disabled: 0 })
 const totalPages = computed(() => Math.ceil(total.value / pageSize.value) || 1)
 
 // 我的班组（老板身份下的班组列表），用于「加入班组」
@@ -340,9 +309,6 @@ function askConfirm(title: string, message: string, action: () => void | Promise
   confirmOpen.value = true
 }
 
-const adminCount = computed(() => users.value.filter((u) => u.role === 'admin').length)
-const activeCount = computed(() => users.value.filter((u) => u.status === 1).length)
-
 const resetModalVisible = ref(false)
 const resetTarget = ref<any>(null)
 const resetNewPassword = ref('')
@@ -375,6 +341,14 @@ async function loadUsers() {
       users.value = res.data.data?.list || res.data.data?.items || []
       total.value = res.data.data?.total || 0
     }
+  } catch {}
+  void loadStats()
+}
+
+async function loadStats() {
+  try {
+    const res = await getUserStats()
+    if (res.data?.code === 0 && res.data.data) stats.value = res.data.data
   } catch {}
 }
 

@@ -10,7 +10,9 @@
         <p v-if="description" class="text-[11px] sm:text-sm text-muted-foreground mt-0.5 sm:mt-1 leading-snug">{{ description }}</p>
       </div>
     </div>
-    <div v-if="$slots.actions" class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+    <!-- 操作按钮在手机端允许换行：按钮多（如考勤页 4 个）时整行放不下会被裁掉右半边，
+         桌面端仍保持单行右对齐。 -->
+    <div v-if="$slots.actions" class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5 sm:shrink-0 sm:gap-2">
       <slot name="actions" />
     </div>
   </div>

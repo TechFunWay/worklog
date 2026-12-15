@@ -35,13 +35,14 @@
         </div>
 
         <div class="flex flex-1 flex-wrap items-center gap-2 min-w-0">
-          <!-- 工人筛选：月度模式选单个工人（默认第一个），时间段模式可看全部工人 -->
+          <!-- 工人筛选：月度模式选单个工人（默认第一个），时间段模式可看全部工人。
+               手机两枚并排（flex-1 + 45vw 上限），桌面收成固定宽度，避免下拉被拉成整行长条。 -->
           <SelectMenu v-if="!isWorker && workers.length > 0 && mode === 'month'" v-model="monthWorkerId"
-                      :options="monthWorkerOptions" class="!py-2 text-sm max-w-[45vw] sm:max-w-none" @change="loadMonth" />
+                      :options="monthWorkerOptions" class="!py-2 text-sm min-w-0 flex-1 sm:flex-none sm:w-56 max-w-[45vw] sm:max-w-none" @change="loadMonth" />
           <SelectMenu v-if="!isWorker && workers.length > 0 && mode === 'range'" v-model="rangeWorkerId"
-                      :options="rangeWorkerOptions" class="!py-2 text-sm max-w-[45vw] sm:max-w-none" @change="loadRange" />
+                      :options="rangeWorkerOptions" class="!py-2 text-sm min-w-0 flex-1 sm:flex-none sm:w-56 max-w-[45vw] sm:max-w-none" @change="loadRange" />
           <!-- 工地筛选：员工也能用（只影响自己的考勤） -->
-          <SelectMenu v-model="projectFilter" :options="projectOptions" class="!py-2 text-sm max-w-[45vw] sm:max-w-none" @change="onProjectChange" />
+          <SelectMenu v-model="projectFilter" :options="projectOptions" class="!py-2 text-sm min-w-0 flex-1 sm:flex-none sm:w-56 max-w-[45vw] sm:max-w-none" @change="onProjectChange" />
         </div>
 
         <!-- 时间段模式的对工入口已提到页头，这里不再重复放按钮。 -->
@@ -119,7 +120,12 @@
               <div v-if="cell.rest" class="text-xs text-teal-500 font-bold mt-auto mb-0.5">休</div>
               <template v-else>
                 <div v-if="cell.count > 0 || cell.photo" class="mt-auto mb-0.5 min-w-0 text-[10px] leading-tight text-muted-foreground">
-                  <div v-if="cell.totalDays > 0" class="break-words text-[9px] leading-[1.15] text-foreground font-semibold">{{ splitDaysLabel(cell) }}</div>
+                  <div v-if="cell.totalDays > 0" class="text-[9px] leading-[1.15] text-foreground font-semibold">
+                    <!-- 手机一格只有 40 多像素：长文案会折成五六行盖住格子，只留合计天数；
+                         桌面格子够宽，再展开「正常 + 加班」明细。 -->
+                    <span class="sm:hidden">{{ cell.totalDays }} 天</span>
+                    <span class="hidden break-words sm:inline">{{ splitDaysLabel(cell) }}</span>
+                  </div>
                   <div v-else-if="cell.workDays > 0 && !cell.photoOnly" class="text-foreground font-semibold">{{ cell.workDays }} 个工</div>
                   <div v-if="cell.hours > 0">{{ cell.hours }} 小时</div>
                   <div v-if="cell.pieces > 0">{{ cell.pieces }} 件</div>

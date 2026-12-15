@@ -10,44 +10,58 @@
     </PageHeader>
 
     <div class="surface rounded-2xl overflow-hidden">
-      <div v-if="workers.length === 0" class="empty-state"><p>还没有工人，点右上角「添加工人」</p></div>
-      <div v-else class="divide-y divide-border">
-        <div v-for="w in workers" :key="w.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
-          <div class="w-8 h-8 sm:w-11 sm:h-11 rounded-full bg-brand-gradient flex items-center justify-center text-white text-sm font-bold shrink-0">{{ w.name.charAt(0) }}</div>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-1.5">
-              <span class="text-[15px] font-semibold text-foreground truncate sm:text-base">{{ w.name }}</span>
-              <span v-if="w.worker_no" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-400 !px-1.5 !py-0 text-[10px]">{{ w.worker_no }}</span>
-              <span class="badge" :class="w.status === 'active' ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">
-                {{ w.status === 'active' ? '在工' : '已归档' }}
-              </span>
+      <DataList :columns="columns" :rows="workers" empty-text="还没有工人，点右上角「添加工人」">
+        <template #mobile-title="{ row: w }">
+          <div class="flex items-center gap-2">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-sm font-bold text-white">{{ w.name.charAt(0) }}</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="truncate text-sm font-semibold text-foreground">{{ w.name }}</span>
+                <span v-if="w.worker_no" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-400 !px-1.5 !py-0 text-[10px]">{{ w.worker_no }}</span>
+              </div>
+              <div class="text-[11px] text-muted-foreground">{{ w.phone || '未填电话' }}</div>
             </div>
-            <!-- 手机端把「电话 · 日薪 · 时薪 · 备注」压成一行截断：这三行原来各占一行，
-                 每条卡片要 110px 高，一屏只放得下 5 条。桌面维持原来的分行，不跟着变。 -->
-            <div class="mt-0.5 truncate text-[11px] text-muted-foreground sm:hidden">
-              <template v-if="w.phone">{{ w.phone }} · </template>
-              <template v-if="w.monthly_wage_cents">月薪 {{ fmtMoney(w.monthly_wage_cents) }}</template>
-              <template v-else>日薪 {{ fmtMoney(w.daily_wage_cents) }} · 时薪 {{ fmtMoney(w.hourly_wage_cents) }}</template>
-              <template v-if="w.subsidy_cents"> · 补 {{ fmtMoney(w.subsidy_cents) }}</template>
-              <template v-if="w.bank_card_masked"> · 卡 {{ w.bank_card_masked }}</template>
-              <template v-if="w.note"> · {{ w.note }}</template>
-            </div>
-            <div class="mt-0.5 hidden text-xs text-muted-foreground sm:block">
-              <span v-if="w.phone">{{ w.phone }} · </span>
-              <template v-if="w.monthly_wage_cents">月薪 {{ fmtMoney(w.monthly_wage_cents) }}（按当月天数折算日薪）</template>
-              <template v-else>日薪 {{ fmtMoney(w.daily_wage_cents) }} · 时薪 {{ fmtMoney(w.hourly_wage_cents) }}</template>
-              <template v-if="w.subsidy_cents"> · 补贴 {{ fmtMoney(w.subsidy_cents) }}/出勤日</template>
-              <template v-if="w.bank_card_masked"> · 卡 {{ w.bank_card_masked }}</template>
-            </div>
-            <div v-if="w.note" class="mt-0.5 hidden truncate text-xs text-muted-foreground/80 sm:block">{{ w.note }}</div>
           </div>
-          <div class="flex gap-1 shrink-0 sm:gap-1.5">
-            <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 text-xs" @click="openForm(w)">编辑</button>
-            <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 text-xs" @click="toggleStatus(w)">{{ w.status === 'active' ? '归档' : '恢复' }}</button>
-            <button v-if="w.status !== 'active'" class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 text-xs !text-red-500" @click="remove(w)">删除</button>
+        </template>
+        <template #cell-name="{ row: w }">
+          <div class="flex items-center gap-3">
+            <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-gradient text-sm font-bold text-white sm:h-11 sm:w-11 sm:text-base">{{ w.name.charAt(0) }}</div>
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="truncate text-[15px] font-semibold text-foreground sm:text-base">{{ w.name }}</span>
+                <span v-if="w.worker_no" class="badge bg-brand-500/10 text-brand-600 dark:text-brand-400 !px-1.5 !py-0 text-[10px]">{{ w.worker_no }}</span>
+              </div>
+              <div v-if="w.status === 'archived'" class="text-[11px] text-muted-foreground">已归档</div>
+            </div>
           </div>
-        </div>
-      </div>
+        </template>
+        <template #cell-phone="{ row: w }">
+          <span class="text-muted-foreground">{{ w.phone || '—' }}</span>
+        </template>
+        <template #cell-wage="{ row: w, mobile }">
+          <div class="min-w-0">
+            <div class="font-semibold text-foreground">
+              <template v-if="w.monthly_wage_cents">月薪 {{ fmtMoney(w.monthly_wage_cents) }}<span v-if="!mobile" class="font-normal text-muted-foreground">（按当月天数折算日薪）</span></template>
+              <template v-else-if="mobile">日 {{ fmtMoney(w.daily_wage_cents) }} · 时 {{ fmtMoney(w.hourly_wage_cents) }}</template>
+              <template v-else>日薪 {{ fmtMoney(w.daily_wage_cents) }} · 时薪 {{ fmtMoney(w.hourly_wage_cents) }}</template>
+            </div>
+            <div v-if="w.subsidy_cents" class="text-[11px] text-muted-foreground">补贴 {{ fmtMoney(w.subsidy_cents) }}<span v-if="!mobile">/出勤日</span></div>
+          </div>
+        </template>
+        <template #cell-note="{ row: w }">
+          <span class="block max-w-[16rem] truncate text-muted-foreground">{{ w.note || '—' }}</span>
+        </template>
+        <template #cell-status="{ row: w }">
+          <span class="badge" :class="w.status === 'active' ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">
+            {{ w.status === 'active' ? '在工' : '已归档' }}
+          </span>
+        </template>
+        <template #cell-actions="{ row: w }">
+          <button class="btn-ghost !px-2.5 !py-1 text-xs sm:!px-3 sm:!py-2" @click="openForm(w)">编辑</button>
+          <button class="btn-ghost !px-2.5 !py-1 text-xs sm:!px-3 sm:!py-2" @click="toggleStatus(w)">{{ w.status === 'active' ? '归档' : '恢复' }}</button>
+          <button v-if="w.status !== 'active'" class="btn-ghost !px-2.5 !py-1 text-xs !text-red-500 sm:!px-3 sm:!py-2" @click="remove(w)">删除</button>
+        </template>
+      </DataList>
     </div>
 
     <Modal v-model="formOpen" :title="form.id ? '编辑工人' : '添加工人'">
@@ -124,6 +138,8 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
+import DataList from '../components/DataList.vue'
+import type { ListColumn } from '../components/dataList'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
@@ -132,6 +148,15 @@ import { useWorklogStore } from '../stores/worklog'
 import { fmtMoney, yuanToCents, centsToYuanInput } from '../utils/format'
 
 const workers = ref<Worker[]>([])
+// 桌面表格列；手机卡片自动取 title/status/actions，其余列进信息区。
+const columns: ListColumn[] = [
+  { key: 'name', label: '工人', role: 'title', mobile: 'hide' },
+  { key: 'phone', label: '电话', width: '150px' },
+  { key: 'wage', label: '薪资' },
+  { key: 'note', label: '备注', mobile: 'hide' },
+  { key: 'status', label: '状态', role: 'status', width: '96px' },
+  { key: 'actions', label: '操作', role: 'actions', width: '210px' },
+]
 const formOpen = ref(false)
 const saving = ref(false)
 const toastMsg = ref('')

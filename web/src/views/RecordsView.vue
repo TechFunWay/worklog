@@ -17,8 +17,12 @@
     <div class="surface rounded-xl sm:rounded-2xl p-1.5 sm:p-3">
       <div class="flex items-center gap-1.5 min-w-0">
         <span class="shrink-0 text-[11px] sm:text-sm text-muted-foreground">工地</span>
-        <SelectMenu v-model="projectFilter" :options="projectFilterOptions" class="!py-1 sm:!py-2 text-[13px] sm:text-sm max-w-[60vw] sm:max-w-none" />
-        <span class="ml-auto min-w-0 truncate text-[10px] sm:text-xs text-muted-foreground">{{ projectHint }}</span>
+        <!-- SelectMenu 根节点自带 w-full：直接放进这行会把右侧提示压到只剩省略号。
+             用外层容器给选择器上限宽度，提示固定不收缩，窄屏时先压缩选择器。 -->
+        <div class="min-w-0 w-full max-w-[58%] sm:max-w-xs">
+          <SelectMenu v-model="projectFilter" :options="projectFilterOptions" class="!py-1 sm:!py-2 text-[13px] sm:text-sm" />
+        </div>
+        <span class="ml-auto shrink-0 whitespace-nowrap text-[10px] sm:text-xs text-muted-foreground">{{ projectHint }}</span>
       </div>
     </div>
 
@@ -224,7 +228,12 @@
           <div v-if="form.type === 'hour2day' || form.type === 'hour2day_split'" class="space-y-0.5">
             <SelectMenu v-if="form.type === 'hour2day_split'" v-model="form.rule_id" :options="workRuleOptions" class="w-full" @change="applyShiftPrice" />
             <SelectMenu v-else v-model="form.shift_rule_id" :options="shiftRuleOptions" class="w-full" @change="applyShiftPrice" />
-            <p v-if="shiftRules.length === 0" class="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+            <!-- 两种工时类型的规则来源不同：工时统计用「规则中心」的工时折算规则，
+                 折天用「班次规则」；提示必须分别指对页面，否则用户会去错地方。 -->
+            <p v-if="form.type === 'hour2day_split' && workRules.length === 0" class="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
+              还没有工时折算规则，请先到「规则中心」新建「工时折算」规则（如正常 8 小时 = 1 天）。
+            </p>
+            <p v-else-if="form.type === 'hour2day' && shiftRules.length === 0" class="text-[11px] leading-snug text-amber-600 dark:text-amber-400">
               还没有班次规则，请先到「班次规则」页添加（如白班 8 小时 = 1 天）。
             </p>
             <p v-else-if="form.type === 'hour2day_split' && selectedWorkRule" class="text-[10px] leading-tight text-muted-foreground">

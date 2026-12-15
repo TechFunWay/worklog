@@ -426,7 +426,19 @@ const siteInitial = computed(() => (authStore.siteTitle || 'S').charAt(0).toUppe
 const userInitial = computed(() => (authStore.user?.username || 'U').charAt(0).toUpperCase())
 
 function isActive(to: string) {
-  return to === '/admin' ? route.path === '/admin' : route.path.startsWith(to)
+  if (to === '/admin') return route.path === '/admin'
+  if (route.path === to) return true
+  if (!route.path.startsWith(to + '/')) return false
+  // 父级菜单只在没有更具体的菜单命中时才点亮：
+  // /admin/attendance/appeals 自己有菜单项，考勤表就不能跟着一起亮；
+  // /admin/settlements/:id 没有独立菜单项，仍归到「结算」。
+  // 只看比当前菜单更长的路径项；「/admin」是所有后台路径的前缀，不能算更具体，
+  // 否则工作台会把其余菜单全部压掉。
+  const moreSpecific = mainNav.value.some(
+    (item) => item.to !== to && item.to.length > to.length &&
+      (route.path === item.to || route.path.startsWith(item.to + '/'))
+  )
+  return !moreSpecific
 }
 
 async function handleLogout() {
@@ -443,9 +455,10 @@ const showSecurityModal = ref(false)
 watch(
   () => authStore.isAuthenticated && !authStore.hasSecurityQuestions && !authStore.securityPromptDismissed,
   (shouldShow) => {
-    if (shouldShow) {
-      showSecurityModal.value = true
-    }
+    // 双向同步：在个人资料里补设完安全问题后 hasSecurityQuestions 变 true，
+    // 这里要把已经弹出的提醒关掉，否则用户会看到一个「设置成功」+ 未设置提醒
+    // 同时出现的怪画面（旧实现只在 shouldShow=true 时开，从不关）。
+    showSecurityModal.value = shouldShow
   },
   { immediate: true }
 )

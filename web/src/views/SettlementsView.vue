@@ -137,8 +137,8 @@
     <!-- 已结账 -->
     <template v-else-if="tab === 'settled'">
       <div class="surface rounded-2xl p-3 flex flex-wrap items-center gap-2">
-        <SelectMenu v-model="sFilterWorker" :options="workerFilterOptions" class="!py-2 text-sm" @change="sPage = 1; loadSettled()" />
-        <SelectMenu v-model="sFilterPay" :options="payFilterOptions" class="!py-2 text-sm" @change="sPage = 1; loadSettled()" />
+        <SelectMenu v-model="sFilterWorker" :options="workerFilterOptions" class="!py-2 text-sm sm:w-44" @change="sPage = 1; loadSettled()" />
+        <SelectMenu v-model="sFilterPay" :options="payFilterOptions" class="!py-2 text-sm sm:w-40" @change="sPage = 1; loadSettled()" />
         <input type="date" v-model="sFilterStart" class="input-field !w-auto !py-2 text-sm" @change="sPage = 1; loadSettled()" />
         <span class="self-center text-muted-foreground text-sm">至</span>
         <input type="date" v-model="sFilterEnd" class="input-field !w-auto !py-2 text-sm" @change="sPage = 1; loadSettled()" />

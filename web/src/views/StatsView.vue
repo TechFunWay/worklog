@@ -18,9 +18,9 @@
     <!-- 月度统计 -->
     <template v-if="tab === 'monthly'">
       <div class="surface rounded-2xl p-3 flex flex-wrap items-center gap-2">
-        <SelectMenu v-model.number="year" :options="yearOptions.map(y => ({ value: y, label: `${y} 年` }))" class="!py-2 text-sm" @change="loadMonthly" />
-        <SelectMenu v-model.number="month" :options="monthOptions" class="!py-2 text-sm" @change="loadMonthly" />
-        <SelectMenu v-model="mProject" :options="projectFilterOptions" class="!py-2 text-sm" @change="loadMonthly" />
+        <SelectMenu v-model.number="year" :options="yearOptions.map(y => ({ value: y, label: `${y} 年` }))" class="!py-2 text-sm sm:w-40" @change="loadMonthly" />
+        <SelectMenu v-model.number="month" :options="monthOptions" class="!py-2 text-sm sm:w-40" @change="loadMonthly" />
+        <SelectMenu v-model="mProject" :options="projectFilterOptions" class="!py-2 text-sm sm:w-56" @change="loadMonthly" />
         <div class="flex-1"></div>
         <button type="button" class="btn-ghost !py-2 text-xs" :disabled="exporting" @click="exportCsv('monthly.csv', { year, month })">导出月报 CSV</button>
       </div>
@@ -84,8 +84,8 @@
     <!-- 按工地 -->
     <template v-else-if="tab === 'project'">
       <div class="surface rounded-2xl p-3 flex flex-wrap items-center gap-2">
-        <SelectMenu v-model="pYear" :options="yearOptions.map(y => ({ value: y, label: `${y} 年` }))" class="!py-2 text-sm" @change="loadProject" />
-        <SelectMenu v-model="pMonth" :options="monthOptions" class="!py-2 text-sm" @change="loadProject" />
+        <SelectMenu v-model="pYear" :options="yearOptions.map(y => ({ value: y, label: `${y} 年` }))" class="!py-2 text-sm sm:w-40" @change="loadProject" />
+        <SelectMenu v-model="pMonth" :options="monthOptions" class="!py-2 text-sm sm:w-40" @change="loadProject" />
       </div>
 
       <div class="surface rounded-2xl overflow-hidden">
@@ -143,8 +143,8 @@
     <!-- 按时间段查询 -->
     <template v-else>
       <div class="surface rounded-2xl p-3 flex flex-wrap gap-2">
-        <SelectMenu v-model="rWorker" :options="workerFilterOptions" class="!py-2 text-sm" @change="loadRange" />
-        <SelectMenu v-model="rProject" :options="projectFilterOptions" class="!py-2 text-sm" @change="loadRange" />
+        <SelectMenu v-model="rWorker" :options="workerFilterOptions" class="!py-2 text-sm sm:w-44" @change="loadRange" />
+        <SelectMenu v-model="rProject" :options="projectFilterOptions" class="!py-2 text-sm sm:w-56" @change="loadRange" />
         <input type="date" v-model="rStart" class="input-field !w-auto !py-2 text-sm" @change="loadRange" />
         <span class="self-center text-muted-foreground text-sm">至</span>
         <input type="date" v-model="rEnd" class="input-field !w-auto !py-2 text-sm" @change="loadRange" />

@@ -29,55 +29,41 @@
         </div>
       </div>
 
-      <div class="overflow-x-auto">
-        <table class="w-full text-sm">
-          <thead>
-            <tr class="text-left text-xs uppercase tracking-wider text-muted-foreground bg-muted/60">
-              <th class="py-3 px-3 sm:px-6 sm:py-3.5 font-semibold whitespace-nowrap">时间</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">用户</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">操作</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">对象</th>
-              <th class="py-3 px-3 sm:px-4 sm:py-3.5 font-semibold whitespace-nowrap">详情</th>
-              <th class="py-3 px-3 sm:px-6 sm:py-3.5 font-semibold whitespace-nowrap">IP</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-border">
-            <tr v-for="log in logs" :key="log.id" class="hover:bg-muted/50 transition-colors">
-              <td class="py-3.5 px-6 text-muted-foreground whitespace-nowrap">{{ log.created_at }}</td>
-              <td class="py-3 px-3 sm:px-4 sm:py-3.5">
-                <div class="flex items-center gap-2.5">
-                  <div class="w-7 h-7 rounded-full flex items-center justify-center text-white font-bold text-[11px] shrink-0" :class="avatarClass(log.username || '?')">
-                    {{ (log.username || '?').charAt(0).toUpperCase() }}
-                  </div>
-                  <div>
-                    <div class="font-medium text-foreground leading-tight">{{ log.username }}</div>
-                    <div class="text-xs text-muted-foreground">#{{ log.user_id }}</div>
-                  </div>
-                </div>
-              </td>
-              <td class="py-3 px-3 sm:px-4 sm:py-3.5">
-                <span class="badge" :class="actionClass(log.action)">{{ log.action }}</span>
-              </td>
-              <td class="py-3.5 px-4 text-muted-foreground">
-                <span v-if="log.target_type">{{ log.target_type }}<span v-if="log.target_id" class="text-muted-foreground">/{{ log.target_id }}</span></span>
-                <span v-else>—</span>
-              </td>
-              <td class="py-3 px-3 sm:px-4 sm:py-3.5 text-foreground/80 max-w-xs truncate">{{ log.detail || '—' }}</td>
-              <td class="py-3 px-3 sm:px-6 sm:py-3.5">
-                <code class="text-xs text-muted-foreground">{{ log.ip }}</code>
-              </td>
-            </tr>
-            <tr v-if="logs.length === 0">
-              <td colspan="6" class="py-16 text-center">
-                <div class="flex flex-col items-center gap-3 text-muted-foreground">
-                  <svg class="w-12 h-12 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg>
-                  <span class="text-sm">暂无日志记录</span>
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      <DataList :columns="columns" :rows="logs" empty-text="暂无日志记录">
+        <template #mobile-title="{ row: log }">
+          <div class="flex items-center gap-2.5">
+            <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" :class="avatarClass(log.username || '?')">{{ (log.username || '?').charAt(0).toUpperCase() }}</div>
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-foreground">{{ log.username || '—' }}</div>
+              <div class="text-[11px] text-muted-foreground">{{ log.created_at }}</div>
+            </div>
+          </div>
+        </template>
+        <template #cell-user="{ row: log }">
+          <div class="flex items-center gap-2.5">
+            <div class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white" :class="avatarClass(log.username || '?')">{{ (log.username || '?').charAt(0).toUpperCase() }}</div>
+            <div>
+              <div class="font-medium leading-tight text-foreground">{{ log.username }}</div>
+              <div class="text-xs text-muted-foreground">#{{ log.user_id }}</div>
+            </div>
+          </div>
+        </template>
+        <template #cell-created_at="{ row: log }">
+          <span class="whitespace-nowrap text-muted-foreground">{{ log.created_at }}</span>
+        </template>
+        <template #cell-action="{ row: log, mobile }">
+          <span class="badge max-w-full truncate" :class="actionClass(log.action)" :title="log.action">{{ mobile ? shortAction(log.action) : log.action }}</span>
+        </template>
+        <template #cell-target="{ row: log }">
+          <span class="text-muted-foreground"><template v-if="log.target_type">{{ log.target_type }}<template v-if="log.target_id">/{{ log.target_id }}</template></template><template v-else>—</template></span>
+        </template>
+        <template #cell-detail="{ row: log }">
+          <span class="block max-w-[24rem] truncate text-foreground/80">{{ log.detail || '—' }}</span>
+        </template>
+        <template #cell-ip="{ row: log }">
+          <code class="text-xs text-muted-foreground">{{ log.ip }}</code>
+        </template>
+      </DataList>
 
       <div class="flex flex-wrap items-center justify-between gap-3 p-5 sm:px-6 border-t border-border">
         <div class="text-sm text-muted-foreground">
@@ -95,8 +81,19 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
 import { getAuditLogs, exportAuditLogs } from '../api/audit'
+import DataList from '../components/DataList.vue'
+import type { ListColumn } from '../components/dataList'
 
 const logs = ref<any[]>([])
+// 桌面表格列；手机卡片展示用户、时间、操作与对象/详情。
+const columns: ListColumn[] = [
+  { key: 'created_at', label: '时间', width: '170px' },
+  { key: 'user', label: '用户', role: 'title', mobile: 'hide' },
+  { key: 'action', label: '操作', role: 'status' },
+  { key: 'target', label: '对象' },
+  { key: 'detail', label: '详情' },
+  { key: 'ip', label: 'IP', mobile: 'hide' },
+]
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
@@ -117,6 +114,12 @@ function avatarClass(name: string) {
   let h = 0
   for (let i = 0; i < name.length; i++) h = name.charCodeAt(i) + ((h << 5) - h)
   return avatarPalette[Math.abs(h) % avatarPalette.length]
+}
+
+// 手机卡片宽度有限：动作名去掉请求方法前缀再截断，避免徽标把卡片撑满。
+function shortAction(action: string): string {
+  const a = (action || '').replace(/^(get|post|put|delete|patch)_/i, '')
+  return a.length > 16 ? a.slice(0, 16) + '…' : a
 }
 
 function actionClass(action: string) {

@@ -4,6 +4,11 @@ export function getUsers(page: number, pageSize: number, search?: string) {
   return request.get('/api/users', { params: { page, pageSize, search } })
 }
 
+// 全局统计（不受搜索与分页影响），用户管理页顶部四张卡片用它。
+export function getUserStats() {
+  return request.get('/api/users/stats')
+}
+
 export function updateUser(id: number, data: Record<string, any>) {
   return request.put(`/api/users/${id}`, data)
 }

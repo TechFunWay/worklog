@@ -124,8 +124,12 @@ function position() {
   const avail = Math.max(120, openUp ? spaceAbove : spaceBelow)
   const height = Math.min(maxH, avail)
 
-  // 宽度也收口到视口内，避免宽触发按钮把浮层顶出右边。
-  const width = Math.min(Math.max(r.width, 320), vw - margin * 2)
+  // 宽度也收口到视口内，避免宽触发按钮把浮层顶出右边。桌面再加一道上限：
+  // 触发按钮被拉满整行时（筛选栏里的 w-full），浮层不能跟着变成一条很长的
+  // 横条——粉丝反馈的「下拉菜单太长」就是这种满宽浮层。
+  const cap = Math.min(420, vw - margin * 2)
+  const triggerW = Math.min(r.width, cap)
+  const width = Math.max(triggerW, Math.min(320, vw - margin * 2))
   const left = Math.max(margin, Math.min(r.left, vw - width - margin))
 
   popStyle.value = openUp
@@ -134,14 +138,14 @@ function position() {
         // 向上时用 bottom 锚定：浮层底部贴着触发按钮，内容再短也不会浮在半空。
         bottom: `${vh - r.top + gap}px`,
         top: 'auto',
-        minWidth: `${Math.min(r.width, vw - margin * 2)}px`,
+        minWidth: `${triggerW}px`,
         maxWidth: `${width}px`,
         maxHeight: `${height}px`,
       }
     : {
         left: `${left}px`,
         top: `${r.bottom + gap}px`,
-        minWidth: `${Math.min(r.width, vw - margin * 2)}px`,
+        minWidth: `${triggerW}px`,
         maxWidth: `${width}px`,
         maxHeight: `${height}px`,
       }

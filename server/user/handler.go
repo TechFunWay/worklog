@@ -417,6 +417,37 @@ func handleGetAllUsers(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// handleGetUserStats 返回全局用户统计，供用户管理页顶部的四张卡片使用。
+// 卡片不能用「当前页 / 当前搜索结果」的列表来算：一搜索，用户总数就变成结果数，
+// 管理员与启用数也会随分页变化，看起来像数据丢了。
+func handleGetUserStats(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		count := func(scopes ...func(*gorm.DB) *gorm.DB) (int64, error) {
+			q := db.Model(&database.User{})
+			for _, s := range scopes {
+				q = s(q)
+			}
+			var n int64
+			err := q.Count(&n).Error
+			return n, err
+		}
+		total, err := count()
+		admins, adminsErr := count(func(q *gorm.DB) *gorm.DB { return q.Where("role = ?", "admin") })
+		active, activeErr := count(func(q *gorm.DB) *gorm.DB { return q.Where("status = ?", 1) })
+		disabled, disabledErr := count(func(q *gorm.DB) *gorm.DB { return q.Where("status <> ?", 1) })
+		if err != nil || adminsErr != nil || activeErr != nil || disabledErr != nil {
+			response.ErrorInternal(c, "获取用户统计失败")
+			return
+		}
+		response.Success(c, gin.H{
+			"total":    total,
+			"admins":   admins,
+			"active":   active,
+			"disabled": disabled,
+		})
+	}
+}
+
 func handleUpdateUser(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		var req struct {
@@ -552,6 +583,7 @@ func RegisterRoutes(publicGroup *gin.RouterGroup, optionalAuthGroup *gin.RouterG
 	authGroup.POST("/auth/apikey", handleRegenerateAPIKey(db))
 
 	adminGroup.GET("/users", handleGetAllUsers(db))
+	adminGroup.GET("/users/stats", handleGetUserStats(db))
 	adminGroup.PUT("/users/:id", handleUpdateUser(db))
 	adminGroup.DELETE("/users/:id", handleDeleteUser(db))
 	adminGroup.PUT("/users/:id/status", handleToggleStatus(db))

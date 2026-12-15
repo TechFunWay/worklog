@@ -14,32 +14,13 @@
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="工记" />
     <title>工记</title>
-    <script>
-      // 服务端（server/server/server.go serveSPA）在返回入口 HTML 时把
-      // __FNOS_GATEWAY_FLAG__ 替换成「这次文档请求是否来自飞牛网关 socket」，
-      // 所以开发服务器 / 普通构建没替换时就是 false，不会报错。
-      // 前端必须知道这个答案：网关域上**不能带应用自己的 Authorization**——飞牛
-      // 接入层会把它当成自己的会话 token，认不出就直接回 200 "invalid token"，
-      // 请求根本到不了应用（「登录后刷新就掉登录态」就是这么来的）。网关域的
-      // 登录态由服务端用网关注入的 X-Trim-* 身份解析（见 server/middleware）。
-      window.__FNOS_GATEWAY__ = "__FNOS_GATEWAY_FLAG__" === "true";
-    </script>
-    <script>
-      // Apply the saved theme BEFORE any CSS or Vue mounts so the first paint
-      // already reflects the user's choice — otherwise a system-default
-      // light flash cuts in before Pinia's theme store runs apply().
-      (function () {
-        try {
-          var mode = localStorage.getItem('worklog-theme-mode') || 'system';
-          var brand = localStorage.getItem('worklog-theme-brand') || 'default';
-          var dark = mode === 'dark' ||
-            (mode === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-          var root = document.documentElement;
-          root.classList.toggle('dark', dark);
-          if (brand !== 'default') root.classList.add('brand-' + brand);
-        } catch (e) { /* private mode or storage off — fall back to defaults */ }
-      })();
-    </script>
+    <!-- 网关标记用 meta 传递：服务端（server/server/server.go serveSPA）在返回入口 HTML
+         时把占位符替换成「这次文档请求是否来自飞牛网关 socket」，前端在 utils/gateway.ts
+         读取。不能写成内联脚本：安全头里 script-src 'self' 会直接拦掉内联脚本。 -->
+    <meta name="fnos-gateway" content="__FNOS_GATEWAY_FLAG__" />
+    <!-- 主题先于样式应用，避免首屏闪白。外链而非内联：CSP script-src 'self' 只放行
+         本站脚本，内联脚本会被拦截，主题会在 Vue 挂载前闪一下系统默认色。 -->
+    <script src="%BASE_URL%theme-init.js"></script>
   </head>
   <body>
     <div id="app"></div>

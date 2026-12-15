@@ -6,7 +6,7 @@
 
     <section class="surface rounded-xl p-2.5 sm:p-4 space-y-2">
       <div class="flex flex-wrap items-center gap-2">
-        <SelectMenu v-model="status" :options="statusOptions" @change="load" />
+        <SelectMenu v-model="status" :options="statusOptions" class="sm:w-40" @change="load" />
         <span class="text-[11px] text-muted-foreground">共 {{ items.length }} 条</span>
       </div>
       <div v-if="loading" class="py-8 text-center text-xs text-muted-foreground">加载中…</div>

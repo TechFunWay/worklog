@@ -7,27 +7,47 @@
     </PageHeader>
 
     <div class="surface rounded-2xl overflow-hidden">
-      <div v-if="items.length === 0" class="empty-state"><p>还没有计件项目，如：砌砖（块）、扎钢筋（吨）、贴砖（平方）</p></div>
-      <div v-else class="divide-y divide-border">
-        <div v-for="p in items" :key="p.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
-          <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-violet-400/15 text-violet-500 flex items-center justify-center text-lg shrink-0">📦</span>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="font-semibold text-foreground truncate">{{ p.name }}</span>
-              <span v-if="p.status === 'archived'" class="badge bg-muted text-muted-foreground">已归档</span>
-            </div>
-            <div class="text-xs text-muted-foreground mt-0.5">
-              单价 <span class="font-semibold text-foreground">{{ fmtMoney(p.unit_price_cents) }}</span> / {{ p.unit }}
-              <span v-if="p.note"> · {{ p.note }}</span>
+      <DataList :columns="columns" :rows="items" empty-text="还没有计件项目，如：砌砖（块）、扎钢筋（吨）、贴砖（平方）">
+        <template #mobile-title="{ row: p }">
+          <div class="flex items-center gap-2">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-400/15 text-base text-violet-500">📦</span>
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-foreground">{{ p.name }}</div>
+              <div class="text-[11px] text-muted-foreground">{{ p.unit }}</div>
             </div>
           </div>
-          <div class="flex gap-1.5 shrink-0">
-            <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="openForm(p)">编辑</button>
-            <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
-            <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs !text-red-500" @click="remove(p)">删除</button>
+        </template>
+        <template #cell-name="{ row: p }">
+          <div class="flex items-center gap-3">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-violet-400/15 text-lg text-violet-500">📦</span>
+            <div class="min-w-0">
+              <div class="truncate font-semibold text-foreground">{{ p.name }}</div>
+              <div v-if="p.note" class="truncate text-[11px] text-muted-foreground">{{ p.note }}</div>
+            </div>
           </div>
-        </div>
-      </div>
+        </template>
+        <template #cell-price="{ row: p }">
+          <span class="font-semibold tabular-nums text-foreground">{{ fmtMoney(p.unit_price_cents) }}</span>
+        </template>
+        <template #cell-unit="{ row: p }">
+          <span class="text-muted-foreground">{{ p.unit }}</span>
+        </template>
+        <template #cell-note="{ row: p }">
+          <span class="block max-w-[16rem] truncate text-muted-foreground">{{ p.note || '—' }}</span>
+        </template>
+        <template #cell-status="{ row: p }">
+          <span class="badge" :class="p.status === 'active' ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">
+            {{ p.status === 'active' ? '在用' : '已归档' }}
+          </span>
+        </template>
+        <template #cell-actions="{ row: p }">
+          <template v-if="isBoss">
+            <button class="btn-ghost !px-2.5 !py-1 text-xs sm:!px-3 sm:!py-2" @click="openForm(p)">编辑</button>
+            <button class="btn-ghost !px-2.5 !py-1 text-xs sm:!px-3 sm:!py-2" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
+            <button class="btn-ghost !px-2.5 !py-1 text-xs !text-red-500 sm:!px-3 sm:!py-2" @click="remove(p)">删除</button>
+          </template>
+        </template>
+      </DataList>
     </div>
 
     <Modal v-model="formOpen" :title="form.id ? '编辑计件项目' : '添加计件项目'">
@@ -66,6 +86,8 @@
 import { useWorklogStore } from '../stores/worklog'
 import { computed, ref, onMounted } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
+import DataList from '../components/DataList.vue'
+import type { ListColumn } from '../components/dataList'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
@@ -76,6 +98,15 @@ const store = useWorklogStore()
 const isBoss = computed(() => store.isBoss)
 
 const items = ref<PieceItem[]>([])
+// 桌面表格列；手机卡片展示名称、单价与单位，备注只在桌面出现。
+const columns: ListColumn[] = [
+  { key: 'name', label: '项目', role: 'title', mobile: 'hide' },
+  { key: 'price', label: '单价', metric: true },
+  { key: 'unit', label: '单位' },
+  { key: 'note', label: '备注', mobile: 'hide' },
+  { key: 'status', label: '状态', role: 'status', width: '96px' },
+  { key: 'actions', label: '操作', role: 'actions', width: '200px' },
+]
 const formOpen = ref(false)
 const saving = ref(false)
 const toastMsg = ref('')

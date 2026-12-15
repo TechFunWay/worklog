@@ -557,6 +557,9 @@ func NewRouter(cfg config.Config, db *gorm.DB, jwtSecret string) *gin.Engine {
 	if cfg.WebDir != "" {
 		appGroup.Static("/assets", cfg.WebDir+"/assets")
 		appGroup.Static("/models", cfg.WebDir+"/models")
+		// 首屏主题脚本（防闪白）：入口页以 <script src> 引用，必须显式放行，
+		// 否则会落到 NoRoute 被 SPA 入口 HTML 顶替，浏览器按 MIME 拒绝执行。
+		appGroup.StaticFile("/theme-init.js", cfg.WebDir+"/theme-init.js")
 		appGroup.StaticFile("/favicon.ico", cfg.WebDir+"/favicon.ico")
 		appGroup.StaticFile("/favicon.svg", cfg.WebDir+"/favicon.svg")
 		appGroup.StaticFile("/favicon-16.png", cfg.WebDir+"/favicon-16.png")
@@ -597,9 +600,9 @@ func NewRouter(cfg config.Config, db *gorm.DB, jwtSecret string) *gin.Engine {
 // 请求是不是从飞牛网关 socket 进来的」：只有服务端知道答案（两条监听器分别
 // 是网关 socket 与直连端口），而前端必须知道——网关域上不能带应用自己的
 // Authorization，会被接入层当成无效会话 token 直接拒掉（200 "invalid token"，
-// 请求到不了应用），见 web/src/utils/gateway.ts。占位符只出现在字符串字面量里
-// （window.__FNOS_GATEWAY__ = "__FNOS_GATEWAY_FLAG__" === "true"），
-// 这样开发服务器不替换时它就是 false，也不会误伤属性名。
+// 请求到不了应用），见 web/src/utils/gateway.ts。占位符写在入口页的
+// <meta name="fnos-gateway" content="__FNOS_GATEWAY_FLAG__"> 里，前端读 meta
+// 而不是内联脚本——安全头 CSP 的 script-src 'self' 会拦掉内联脚本。
 func serveSPA(c *gin.Context, cfg config.Config) {
 	data, err := os.ReadFile(filepath.Join(cfg.WebDir, "index.html"))
 	if err != nil {

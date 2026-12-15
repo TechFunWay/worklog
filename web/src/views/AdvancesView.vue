@@ -23,30 +23,45 @@
     </div>
 
     <div class="surface rounded-2xl overflow-hidden">
-      <div v-if="items.length === 0" class="empty-state"><p>暂无借支记录</p></div>
-      <div v-else class="divide-y divide-border">
-        <div v-for="a in items" :key="a.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
-          <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-red-400/15 text-red-500 flex items-center justify-center text-lg shrink-0">💸</span>
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="font-semibold text-foreground">{{ a.worker_name }}</span>
-              <span class="badge bg-muted text-muted-foreground">{{ METHOD_LABELS[a.method as keyof typeof METHOD_LABELS] || a.method }}</span>
-              <span class="badge" :class="a.settlement_id ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-400/15 text-amber-600 dark:text-amber-500'">
-                {{ a.settlement_id ? '已结算' : '未结算' }}
-              </span>
-            </div>
-            <div class="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
-              <span>{{ a.date }}</span>
-              <span v-if="a.project_name" class="badge bg-teal-400/15 text-teal-600 dark:text-teal-400 !px-1.5 !py-0 text-[10px]">🏗 {{ a.project_name }}</span>
-              <span v-if="a.note">{{ a.note }}</span>
+      <DataList :columns="columns" :rows="items" empty-text="暂无借支记录">
+        <template #mobile-title="{ row: a }">
+          <div class="flex items-center gap-2">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-red-400/15 text-base text-red-500">💸</span>
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-foreground">{{ a.worker_name }}</div>
+              <div class="text-[11px] text-muted-foreground">{{ METHOD_LABELS[a.method as keyof typeof METHOD_LABELS] || a.method }}</div>
             </div>
           </div>
-          <div class="text-right shrink-0 flex items-center gap-2">
-            <span class="font-bold text-red-500 tabular-nums">-{{ fmtMoney(a.amount_cents) }}</span>
-            <button v-if="isBoss && !a.settlement_id" class="btn-ghost !px-2.5 !py-1.5 text-xs !text-red-500" @click="remove(a)">删除</button>
+        </template>
+        <template #cell-worker="{ row: a }">
+          <div class="flex items-center gap-2.5">
+            <span class="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-red-400/15 text-base text-red-500">💸</span>
+            <span class="font-semibold text-foreground">{{ a.worker_name }}</span>
           </div>
-        </div>
-      </div>
+        </template>
+        <template #cell-date="{ row: a }"><span class="whitespace-nowrap text-muted-foreground">{{ a.date }}</span></template>
+        <template #cell-project="{ row: a }">
+          <span v-if="a.project_name" class="badge bg-teal-400/15 text-teal-600 dark:text-teal-400">{{ a.project_name }}</span>
+          <span v-else class="text-muted-foreground">—</span>
+        </template>
+        <template #cell-method="{ row: a }">
+          <span class="badge bg-muted text-muted-foreground">{{ METHOD_LABELS[a.method as keyof typeof METHOD_LABELS] || a.method }}</span>
+        </template>
+        <template #cell-note="{ row: a }">
+          <span class="block max-w-[14rem] truncate text-muted-foreground">{{ a.note || '—' }}</span>
+        </template>
+        <template #cell-amount="{ row: a }">
+          <span class="font-bold tabular-nums text-red-500">-{{ fmtMoney(a.amount_cents) }}</span>
+        </template>
+        <template #cell-status="{ row: a }">
+          <span class="badge" :class="a.settlement_id ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-amber-400/15 text-amber-600 dark:text-amber-500'">
+            {{ a.settlement_id ? '已结算' : '未结算' }}
+          </span>
+        </template>
+        <template #cell-actions="{ row: a }">
+          <button v-if="isBoss && !a.settlement_id" class="btn-ghost !px-2.5 !py-1 text-xs !text-red-500 sm:!px-3 sm:!py-2" @click="remove(a)">删除</button>
+        </template>
+      </DataList>
       <div v-if="total > pageSize" class="p-3 flex justify-center gap-2 border-t border-border">
         <button class="btn-ghost !py-1.5 text-xs" :disabled="page <= 1" @click="page--; load()">上一页</button>
         <span class="text-xs text-muted-foreground self-center">{{ page }} / {{ Math.ceil(total / pageSize) }}</span>
@@ -108,6 +123,8 @@
 import { useWorklogStore } from '../stores/worklog'
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
+import DataList from '../components/DataList.vue'
+import type { ListColumn } from '../components/dataList'
 import SelectMenu from '../components/SelectMenu.vue'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -123,6 +140,17 @@ const store = useWorklogStore()
 const isBoss = computed(() => store.isBoss)
 
 const items = ref<Advance[]>([])
+// 桌面表格列；手机卡片展示工人、日期、工地、金额与结算状态。
+const columns: ListColumn[] = [
+  { key: 'worker', label: '工人', role: 'title', mobile: 'hide' },
+  { key: 'date', label: '日期', width: '110px' },
+  { key: 'project', label: '工地' },
+  { key: 'method', label: '方式', width: '90px' },
+  { key: 'note', label: '备注', mobile: 'hide' },
+  { key: 'amount', label: '金额', metric: true, align: 'right' as const, width: '110px' },
+  { key: 'status', label: '状态', role: 'status', width: '96px' },
+  { key: 'actions', label: '操作', role: 'actions', width: '90px' },
+]
 const workers = ref<Worker[]>([])
 const projects = ref<Project[]>([])
 // 下拉选项：筛选含「全部工人」空值项，表单含「请选择」空值项

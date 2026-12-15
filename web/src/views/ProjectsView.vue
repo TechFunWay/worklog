@@ -7,63 +7,51 @@
     </PageHeader>
 
     <div class="surface rounded-2xl overflow-hidden">
-      <div v-if="projects.length === 0" class="empty-state"><p>还没有工地（不建工地也可以正常记工）</p></div>
-
-      <template v-else>
-        <!-- 桌面：行布局 -->
-        <div class="hidden md:block divide-y divide-border">
-          <div v-for="p in projects" :key="p.id" class="px-2.5 py-2 sm:p-4 flex items-center gap-2 sm:gap-3">
-            <span class="w-8 h-8 rounded-lg sm:rounded-xl bg-teal-400/15 text-teal-500 flex items-center justify-center text-lg shrink-0">🏗️</span>
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-2">
-                <span class="font-semibold text-foreground truncate">{{ p.name }}</span>
-                <span v-if="p.status === 'archived'" class="badge bg-muted text-muted-foreground">已归档</span>
-              </div>
-              <div v-if="p.note" class="text-xs text-muted-foreground mt-0.5 truncate">{{ p.note }}</div>
-              <div v-if="hasDefaultPrice(p)" class="mt-0.5 text-xs text-muted-foreground">
-                默认单价：<template v-if="p.day_price_cents">日工 ¥{{ fmtYuanShort(p.day_price_cents) }}/个工</template>
-                <template v-if="p.day_price_cents && p.hour_price_cents"> · </template>
-                <template v-if="p.hour_price_cents">小时 ¥{{ fmtYuanShort(p.hour_price_cents) }}/小时</template>
-                <template v-if="p.subsidy_cents">{{ p.day_price_cents || p.hour_price_cents ? ' · ' : '' }}补贴 ¥{{ fmtYuanShort(p.subsidy_cents) }}/出勤日</template>
-              </div>
-            </div>
-            <div class="flex gap-1.5 shrink-0">
-              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="openForm(p)">编辑</button>
-              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs whitespace-nowrap" @click="openPrices(p)">工人单价</button>
-              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
-              <button v-if="isBoss" class="btn-ghost !px-3 !py-2 text-xs !text-red-500" @click="remove(p)">删除</button>
+      <DataList :columns="columns" :rows="projects" empty-text="还没有工地（不建工地也可以正常记工）">
+        <template #mobile-title="{ row: p }">
+          <div class="flex items-center gap-2">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-400/15 text-base text-teal-500">🏗️</span>
+            <div class="min-w-0">
+              <div class="truncate text-sm font-semibold text-foreground">{{ p.name }}</div>
+              <div v-if="p.note" class="truncate text-[11px] text-muted-foreground">{{ p.note }}</div>
             </div>
           </div>
-        </div>
-
-        <!-- 手机：卡片列表（操作按钮卡片内一行可见，不横向溢出） -->
-        <div class="md:hidden p-2 space-y-1.5">
-          <div v-for="p in projects" :key="p.id" class="rounded-xl border border-border bg-surface/80 px-3 py-2.5">
-            <div class="flex items-start gap-2">
-              <span class="w-9 h-9 rounded-xl bg-teal-400/15 text-teal-500 flex items-center justify-center text-base shrink-0">🏗️</span>
-              <div class="min-w-0 flex-1">
-                <div class="flex items-center gap-1.5">
-                  <span class="truncate font-semibold text-foreground">{{ p.name }}</span>
-                  <span v-if="p.status === 'archived'" class="badge bg-muted text-muted-foreground !px-1.5 !py-0 text-[10px]">已归档</span>
-                </div>
-                <div v-if="p.note" class="mt-0.5 truncate text-[11px] text-muted-foreground">{{ p.note }}</div>
-                <div v-if="hasDefaultPrice(p)" class="mt-0.5 text-[11px] text-muted-foreground">
-                  默认单价：<template v-if="p.day_price_cents">日工 ¥{{ fmtYuanShort(p.day_price_cents) }}/个工</template>
-                  <template v-if="p.day_price_cents && p.hour_price_cents"> · </template>
-                  <template v-if="p.hour_price_cents">小时 ¥{{ fmtYuanShort(p.hour_price_cents) }}/小时</template>
-                  <template v-if="p.subsidy_cents">{{ p.day_price_cents || p.hour_price_cents ? ' · ' : '' }}补贴 ¥{{ fmtYuanShort(p.subsidy_cents) }}/出勤日</template>
-                </div>
-              </div>
-            </div>
-            <div class="mt-1.5 flex gap-1.5">
-              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="openForm(p)">编辑</button>
-              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="openPrices(p)">工人单价</button>
-              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
-              <button v-if="isBoss" class="btn-ghost flex-1 !px-1 !py-1.5 text-xs whitespace-nowrap !text-red-500" @click="remove(p)">删除</button>
+        </template>
+        <template #cell-name="{ row: p }">
+          <div class="flex items-center gap-3">
+            <span class="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-400/15 text-lg text-teal-500">🏗️</span>
+            <div class="min-w-0">
+              <div class="truncate font-semibold text-foreground">{{ p.name }}</div>
+              <div v-if="p.note" class="truncate text-[11px] text-muted-foreground">{{ p.note }}</div>
             </div>
           </div>
-        </div>
-      </template>
+        </template>
+        <template #cell-price="{ row: p, mobile }">
+          <div v-if="hasDefaultPrice(p)" class="text-xs text-muted-foreground">
+            <template v-if="p.day_price_cents">日工 ¥{{ fmtYuanShort(p.day_price_cents) }}/个工</template>
+            <template v-if="p.day_price_cents && p.hour_price_cents"> · </template>
+            <template v-if="p.hour_price_cents">小时 ¥{{ fmtYuanShort(p.hour_price_cents) }}/小时</template>
+            <template v-if="p.subsidy_cents">{{ p.day_price_cents || p.hour_price_cents ? ' · ' : '' }}补贴 ¥{{ fmtYuanShort(p.subsidy_cents) }}<span v-if="!mobile">/出勤日</span></template>
+          </div>
+          <span v-else class="text-xs text-muted-foreground">未设置</span>
+        </template>
+        <template #cell-note="{ row: p }">
+          <span class="block max-w-[16rem] truncate text-muted-foreground">{{ p.note || '—' }}</span>
+        </template>
+        <template #cell-status="{ row: p }">
+          <span class="badge" :class="p.status === 'active' ? 'bg-emerald-400/15 text-emerald-600 dark:text-emerald-400' : 'bg-muted text-muted-foreground'">
+            {{ p.status === 'active' ? '在用' : '已归档' }}
+          </span>
+        </template>
+        <template #cell-actions="{ row: p }">
+          <template v-if="isBoss">
+            <button class="btn-ghost !px-2.5 !py-1 text-xs whitespace-nowrap sm:!px-3 sm:!py-2" @click="openForm(p)">编辑</button>
+            <button class="btn-ghost !px-2.5 !py-1 text-xs whitespace-nowrap sm:!px-3 sm:!py-2" @click="openPrices(p)">工人单价</button>
+            <button class="btn-ghost !px-2.5 !py-1 text-xs whitespace-nowrap sm:!px-3 sm:!py-2" @click="toggle(p)">{{ p.status === 'active' ? '归档' : '恢复' }}</button>
+            <button class="btn-ghost !px-2.5 !py-1 text-xs whitespace-nowrap !text-red-500 sm:!px-3 sm:!py-2" @click="remove(p)">删除</button>
+          </template>
+        </template>
+      </DataList>
     </div>
 
     <Modal v-model="formOpen" :title="form.id ? '编辑工地' : '添加工地'">
@@ -110,6 +98,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import PageHeader from '../components/PageHeader.vue'
+import DataList from '../components/DataList.vue'
+import type { ListColumn } from '../components/dataList'
 import Modal from '../components/Modal.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import ProjectPricesModal from '../components/ProjectPricesModal.vue'
@@ -122,6 +112,14 @@ const store = useWorklogStore()
 const isBoss = computed(() => store.isBoss)
 
 const projects = ref<Project[]>([])
+// 桌面表格列；手机卡片展示工地、默认单价与状态。
+const columns: ListColumn[] = [
+  { key: 'name', label: '工地', role: 'title', mobile: 'hide' },
+  { key: 'price', label: '默认单价' },
+  { key: 'note', label: '备注', mobile: 'hide' },
+  { key: 'status', label: '状态', role: 'status', width: '96px' },
+  { key: 'actions', label: '操作', role: 'actions', width: '280px' },
+]
 const formOpen = ref(false)
 const saving = ref(false)
 const toastMsg = ref('')
