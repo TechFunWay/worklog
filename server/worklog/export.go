@@ -64,9 +64,9 @@ func splitWorkExportFields(r WorkRecord) []string {
 	}
 	return []string{
 		r.NormalHours, r.OvertimeHours,
-		fmt.Sprintf("%d", r.NormalDays),
-		fmt.Sprintf("%d", r.OvertimeDayCount),
-		fmt.Sprintf("%d", r.TotalDays),
+		formatDayCount(r.NormalDays),
+		formatDayCount(r.OvertimeDayCount),
+		formatDayCount(r.TotalDays),
 	}
 }
 
@@ -278,7 +278,7 @@ func exportAttendanceCSV(db *gorm.DB) gin.HandlerFunc {
 					cell.days += parseFloat(r.ConvertedDays)
 					cell.hours += qty
 				case TypeHour2DaySplit:
-					cell.days += float64(r.TotalDays)
+					cell.days += r.TotalDays
 					cell.hours += qty
 				case TypePiece:
 					cell.pieces += qty
@@ -418,7 +418,7 @@ func exportReconcileCSV(db *gorm.DB) gin.HandlerFunc {
 				quantity = fmt.Sprintf("%s天（%s小时）", trimFloat(it.ConvertedDays), it.Quantity)
 				price = "日单价 " + price
 			} else if it.Type == TypeHour2DaySplit {
-				quantity = fmt.Sprintf("正常%sh+加班%sh=%d天", it.NormalHours, it.OvertimeHours, it.TotalDays)
+				quantity = fmt.Sprintf("正常%sh+加班%sh=%s天", it.NormalHours, it.OvertimeHours, formatDayCount(it.TotalDays))
 			}
 			if it.Rest {
 				quantity = ""
@@ -430,7 +430,7 @@ func exportReconcileCSV(db *gorm.DB) gin.HandlerFunc {
 				it.ProjectName, piece, it.Note,
 				centsToYuanString(it.WageCents), centsToYuanString(it.SubsidyCents),
 				centsToYuanString(it.DeductCents), it.SubsidyNote,
-				it.NormalHours, it.OvertimeHours, fmt.Sprintf("%d", it.NormalDays), fmt.Sprintf("%d", it.OvertimeDays), fmt.Sprintf("%d", it.TotalDays),
+				it.NormalHours, it.OvertimeHours, formatDayCount(it.NormalDays), formatDayCount(it.OvertimeDays), formatDayCount(it.TotalDays),
 			})
 		}
 		summary := fmt.Sprintf("点工 %s 天；计时 %s 小时；计件 %s；休息 %d 天",

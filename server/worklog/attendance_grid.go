@@ -86,9 +86,9 @@ type attendanceGridCell struct {
 	SubsidyCents int64    `json:"subsidy_cents,omitempty"`
 	DeductCents  int64    `json:"deduct_cents,omitempty"`
 	Notes        []string `json:"notes,omitempty"`
-	NormalDays   int64    `json:"normal_days"`
-	OvertimeDays int64    `json:"overtime_days"`
-	TotalDays    int64    `json:"total_days"`
+	NormalDays   float64  `json:"normal_days"`
+	OvertimeDays float64  `json:"overtime_days"`
+	TotalDays    float64  `json:"total_days"`
 	HasWork      bool     `json:"has_work"`
 	PhotoCheckin bool     `json:"photo_checkin,omitempty"`
 	PhotoOnly    bool     `json:"photo_only"`
@@ -136,9 +136,9 @@ type attendanceGridAgg struct {
 	rest                bool
 	attend              bool
 	hasWork             bool
-	normalDays          int64
-	overtimeDays        int64
-	totalDays           int64
+	normalDays          float64
+	overtimeDays        float64
+	totalDays           float64
 	amountCents         int64
 	dayAmountCents      int64
 	hourAmountCents     int64
@@ -288,7 +288,7 @@ func buildAttendanceGrid(db *gorm.DB, spec *attendanceExportSpec) (*attendanceGr
 			cell.hours += qty
 			cell.dayAmountCents += r.AmountCents
 		case TypeHour2DaySplit:
-			cell.days += float64(r.TotalDays)
+			cell.days += r.TotalDays
 			cell.normalDays += r.NormalDays
 			cell.overtimeDays += r.OvertimeDayCount
 			cell.totalDays += r.TotalDays

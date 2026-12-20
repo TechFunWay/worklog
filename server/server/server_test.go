@@ -182,8 +182,8 @@ func TestFirstUserBecomesAdminAndLogin(t *testing.T) {
 		t.Fatalf("login status %d", w.Code)
 	}
 	user := decode(t, w)["data"].(map[string]interface{})["user"].(map[string]interface{})
-	if user["role"] != "admin" {
-		t.Fatalf("first user role = %v, want admin", user["role"])
+	if user["role"] != "super_admin" {
+		t.Fatalf("first user role = %v, want super_admin", user["role"])
 	}
 
 	// Wrong password is rejected.
@@ -225,7 +225,7 @@ func TestFnOSOneClickLoginAndBinding(t *testing.T) {
 		t.Fatalf("fnos register/bind status %d body %s", w.Code, w.Body.String())
 	}
 	bound := decode(t, w)["data"].(map[string]interface{})
-	if bound["token"] == "" || bound["user"].(map[string]interface{})["role"] != "admin" {
+	if bound["token"] == "" || bound["user"].(map[string]interface{})["role"] != "super_admin" {
 		t.Fatalf("unexpected bound result: %#v", bound)
 	}
 	var user database.User

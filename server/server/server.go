@@ -89,6 +89,13 @@ func Start() {
 		os.Exit(1)
 	}
 
+	// 幂等兜底：版本号是 dev 或升级记录已存在时 RunUpgrades 可能跳过 0.8.1 的
+	// 超级管理员迁移，这里再确保一次（已有超级管理员时无操作）。
+	if err := user.EnsureSuperAdmin(db); err != nil {
+		fmt.Printf("超级管理员升级失败: %v\n", err)
+		os.Exit(1)
+	}
+
 	if err := apps.MigrateAll(db); err != nil {
 		fmt.Printf("应用数据迁移失败: %v\n", err)
 		os.Exit(1)

@@ -113,6 +113,7 @@
                 <option value="ceil">不足按一天</option>
                 <option value="floor">不足不计</option>
                 <option value="round">四舍五入</option>
+                <option value="half">按半天计</option>
               </select>
             </div>
           </div>
@@ -160,7 +161,7 @@ const form = ref({
   overtime_after_hours: '',
   overtime_multiplier: '',
   overtime_hours_per_day: '',
-  rounding_mode: 'ceil' as 'ceil' | 'floor' | 'round',
+  rounding_mode: 'ceil' as 'ceil' | 'floor' | 'round' | 'half',
 })
 
 const confirmOpen = ref(false)

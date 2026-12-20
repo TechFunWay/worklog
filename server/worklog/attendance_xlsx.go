@@ -114,7 +114,7 @@ func attendanceGridText(c *attendanceGridCell) string {
 		parts = append(parts, "休")
 	}
 	if c.TotalDays > 0 {
-		parts = append(parts, fmt.Sprintf("正常 %d 天 + 加班 %d 天 = 合计 %d 天", c.NormalDays, c.OvertimeDays, c.TotalDays))
+		parts = append(parts, fmt.Sprintf("正常 %s 天 + 加班 %s 天 = 合计 %s 天", formatDayCount(c.NormalDays), formatDayCount(c.OvertimeDays), formatDayCount(c.TotalDays)))
 	} else if c.Days > 0 && !c.PhotoOnly {
 		parts = append(parts, trimFloat(c.Days)+"工")
 	}

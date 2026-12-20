@@ -30,16 +30,30 @@
     <div class="surface rounded-xl sm:rounded-2xl p-1.5 sm:p-3 max-w-full">
       <div class="flex items-center gap-1 sm:gap-2 min-w-0">
         <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 shrink-0" @click="shiftDays(-7)">‹</button>
-        <div class="flex-1 min-w-0 flex gap-1 sm:gap-2 overflow-x-auto no-scrollbar" ref="dateStrip">
+        <!-- 角标会向方块上方探出 10px：给滚动条留出上内边距再用负外边距收回，避免被 overflow 裁掉。 -->
+        <div class="flex-1 min-w-0 flex gap-1 sm:gap-2 pt-2.5 -mt-2.5 overflow-x-auto no-scrollbar" ref="dateStrip">
           <button
             v-for="d in dateOptions"
             :key="d"
             class="date-chip shrink-0"
-            :class="d === selectedDate ? 'date-chip-active' : ''"
+            :class="[
+              d === selectedDate ? 'date-chip-active' : '',
+              d !== selectedDate && dayWorkerCount(d) > 0 ? 'date-chip-recorded' : '',
+            ]"
+            :aria-label="dateChipLabel(d)"
+            :aria-pressed="d === selectedDate"
+            :data-worker-count="dayWorkerCount(d)"
             @click="selectDate(d)"
           >
-            <span class="text-[11px] opacity-80 leading-tight">{{ dayLabel(d) }}</span>
-            <span class="text-base font-bold leading-tight">{{ d.slice(8) }}</span>
+            <span class="text-[9px] sm:text-[10px] opacity-80 leading-none">{{ dayLabel(d) }}</span>
+            <span class="mt-0.5 sm:mt-1 text-[15px] sm:text-[16px] font-bold tabular-nums leading-none">{{ d.slice(8) }}</span>
+            <!-- 已记人数放在右上角角标里（不占一行、无记录不渲染）；角标压不到星期文字：方块上内边距 6px，角标下沿在 5px 以内。 -->
+            <span
+              v-if="dayWorkerCount(d) > 0"
+              data-count-badge
+              class="absolute -top-2.5 -right-1 sm:-right-1.5 inline-flex h-[14px] sm:h-[15px] min-w-[18px] items-center justify-center whitespace-nowrap rounded-full px-1 text-[9px] sm:text-[10px] font-semibold leading-none tabular-nums shadow-sm ring-1 ring-surface"
+              :class="d === selectedDate ? 'bg-white text-brand-700' : 'bg-brand-600 text-white dark:bg-brand-300 dark:text-brand-900'"
+            >{{ dayWorkerCount(d) }}人</span>
           </button>
         </div>
         <button class="btn-ghost !px-2 !py-1 sm:!px-3 sm:!py-2 shrink-0" @click="shiftDays(7)">›</button>
@@ -445,7 +459,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
 import MonthMultiPicker from '../components/MonthMultiPicker.vue'
 import {
-  recordsByDate, createRecord, updateRecord, deleteRecord, getEffectivePrice, getAttendance,
+  recordsByDate, getRecordDayCounts, createRecord, updateRecord, deleteRecord, getEffectivePrice, getAttendance,
   listWorkers, listProjects, listPieceItems, listShiftRules,
   type DayWorkerRow, type WorkRecord, type RecordInput, type Project, type PieceItem, type ShiftRule,
   type EffectivePrice, type PriceSource, type SubsidySource,
@@ -711,6 +725,46 @@ function dayLabel(d: string) {
   if (d === addDays(today, -1)) return '昨天'
   const date = new Date(d + 'T00:00:00')
   return ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][date.getDay()]
+}
+
+// 每日已记工人数：日期条只展示人数，不在点击某天时重复请求——
+// 只在日期窗口、工地上下文变化或记工增删改后重新拉。
+const dayWorkerCounts = ref<Record<string, number>>({})
+let dayCountsSeq = 0
+function dayWorkerCount(d: string): number {
+  return dayWorkerCounts.value[d] || 0
+}
+function dateChipLabel(d: string): string {
+  const n = dayWorkerCount(d)
+  return n > 0 ? `${d} ${dayLabel(d)}，已记 ${n} 人` : `${d} ${dayLabel(d)}，暂无记工`
+}
+async function loadDayCounts() {
+  const dates = dateOptions.value
+  if (!dates.length) {
+    dayWorkerCounts.value = {}
+    return
+  }
+  const seq = ++dayCountsSeq
+  const start = dates[0]
+  const end = dates[dates.length - 1]
+  const pid = projectFilter.value === '' ? undefined : projectFilter.value
+  try {
+    const res = await getRecordDayCounts({ start, end, project_id: pid })
+    if (seq !== dayCountsSeq) return
+    if (res.data?.code !== 0) {
+      dayWorkerCounts.value = {}
+      return
+    }
+    const next: Record<string, number> = {}
+    for (const row of res.data.data?.days || []) {
+      if (row.worker_count > 0) next[row.date] = row.worker_count
+    }
+    dayWorkerCounts.value = next
+  } catch {
+    if (seq !== dayCountsSeq) return
+    // 标记拉不到不挡住记工，只是不显示人数与底色；绝不用过期窗口/工地的旧数字。
+    dayWorkerCounts.value = {}
+  }
 }
 
 const quantityLabel = computed(() => {
@@ -995,6 +1049,10 @@ function selectDate(d: string) {
 watch([selectedDate, projectFilter], loadDay)
 // 工地上下文写回 localStorage（选「全部工地」时保留上次的具体工地）
 watch(projectFilter, (v) => saveLastProjectFilter(v))
+// 切工地先清掉旧数字，避免新上下文还没回来时短暂显示别的工地人数。
+watch(projectFilter, () => { dayWorkerCounts.value = {} })
+// 日期窗口（翻页、点「回到选中日」）或工地上下文变化时刷新每日人数。
+watch([dateOptions, projectFilter], loadDayCounts)
 
 // 已在记工页时再从考勤表点另一个日期（同路由仅 query 变化），组件不会重建，
 // 需要监听 query 同步过去。
@@ -1102,6 +1160,7 @@ async function quickRecord(row: DayWorkerRow) {
       ? `已提交：${row.name} · 点工 1 天 · 等班组长审核`
       : `已一键记工：${row.name} · 点工 1 天 · ${fmtMoney(amount)}`)
     await loadDay()
+    await loadDayCounts()
   } catch (e: any) {
     const msg = e.response?.data?.message || '记工失败，请稍后重试'
     toast(`${msg}，可点『+ 记工』手动填写单价`, 'error')
@@ -1350,6 +1409,7 @@ async function saveRecord(keepOpen: boolean, skipDupCheck = false) {
       editorOpen.value = false
     }
     await loadDay()
+    await loadDayCounts()
   } catch (e: any) {
     const msg = e.response?.data?.message || '保存失败'
     toast(savedDates.length ? `${msg}；已成功保存：${savedDates.join('、')}` : msg, 'error')
@@ -1366,6 +1426,7 @@ async function removeRecord() {
     toast('已删除')
     editorOpen.value = false
     await loadDay()
+    await loadDayCounts()
   } catch (e: any) {
     toast(e.response?.data?.message || '删除失败', 'error')
   } finally {
@@ -1411,7 +1472,14 @@ onMounted(async () => {
 
 <style scoped>
 .date-chip {
-  @apply flex flex-col items-center justify-center w-[46px] sm:w-14 py-1 sm:py-2 rounded-lg sm:rounded-xl border border-border text-foreground hover:bg-muted transition-all;
+  @apply relative flex flex-col items-center justify-center w-[40px] sm:w-11 py-1.5 rounded-md sm:rounded-lg border border-border text-foreground hover:bg-muted transition-all;
+}
+/* 当天已有记工：浅品牌底色 + 人数徽标（徽标颜色在模板里按是否选中区分）。 */
+.date-chip-recorded {
+  @apply bg-brand-500/10 border-brand-500/40 dark:bg-brand-500/20 dark:border-brand-400/50;
+}
+.date-chip-recorded:hover {
+  @apply bg-brand-500/15 dark:bg-brand-500/25;
 }
 .date-chip-active {
   @apply bg-brand-gradient text-white border-transparent shadow-glow;

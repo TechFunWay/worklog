@@ -7,6 +7,7 @@ package worklog
 import (
 	"gorm.io/gorm"
 	"smallgo/server/database"
+	"smallgo/server/user"
 )
 
 // 注意：Version 必须 ≤ 运行中二进制的 version.Version，否则 RunUpgrades 会跳过本脚本。
@@ -134,6 +135,13 @@ func init() {
 			}
 			return db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_photo_session_confirmed_unique ON photo_attendance_sessions(user_id, COALESCE(team_id, 0), date, slot, COALESCE(project_id, 0)) WHERE status = 'confirmed'").Error
 		},
+	})
+	// 超级管理员（本版新增）：旧版本第一次注册的账号只是 admin。升级时若还没有
+	// 超级管理员，就把最早注册的现存账号设为 super_admin；已有则原地不动（幂等）。
+	database.Upgrades = append(database.Upgrades, database.Upgrade{
+		Version: "0.8.1",
+		Name:    "worklog_super_admin",
+		Upgrade: func(db *gorm.DB) error { return user.EnsureSuperAdmin(db) },
 	})
 }
 

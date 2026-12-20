@@ -180,8 +180,8 @@ done
 if [ -d images/screenshots ]; then
   mkdir -p "${BUILD_DIR}/screenshots"
   cp images/screenshots/* "${BUILD_DIR}/screenshots/"
-  (cd "${BUILD_DIR}" && zip -qr "screenshots-${VERSION}.zip" screenshots)
-  echo "Copied screenshots and screenshots-${VERSION}.zip"
+  # 截图只保留目录形式：不打包 zip、不上传任何发行版（2026-12-05 定调）
+  echo "Copied screenshots (directory only, no zip)"
 fi
 [ -f CHANGELOG.md ] && cp CHANGELOG.md "${BUILD_DIR}/CHANGELOG.md"
 

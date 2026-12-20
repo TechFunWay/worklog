@@ -496,7 +496,7 @@ func requireSystemAdmin(db *gorm.DB, c *gin.Context) bool {
 			role = u.Role
 		}
 	}
-	if role != "admin" {
+	if !database.IsAdminRole(role) {
 		forbidden(c)
 		return false
 	}

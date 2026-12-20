@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -34,6 +35,11 @@ var (
 	ErrAccountDisabled  = errors.New("该账号已被禁用，请联系管理员")
 	ErrFnOSNotBound     = errors.New("此飞牛 NAS 账号尚未绑定应用账号")
 	ErrFnOSAlreadyBound = errors.New("此飞牛 NAS 账号已绑定其他应用账号")
+	// ErrSuperAdminProtected：超级管理员是第一次注册的账号，任何账号（包括它
+	// 自己）都不能通过用户管理接口改角色、禁用、删除或重置它的密码。
+	ErrSuperAdminProtected = errors.New("超级管理员是第一次注册的账号，不能降级、禁用、删除或重置密码")
+	// ErrAdminManageForbidden：只有超级管理员可以添加、任命、降级或管理管理员。
+	ErrAdminManageForbidden = errors.New("只有超级管理员可以管理管理员账号")
 )
 
 // FnOSIdentity is the trusted identity context added by the fnOS unified
@@ -123,7 +129,7 @@ func Register(db *gorm.DB, username string, password string, jwtSecret string) (
 
 		role := "user"
 		if userCount == 0 {
-			role = "admin"
+			role = database.RoleSuperAdmin
 		}
 
 		user := database.User{
@@ -285,7 +291,7 @@ func BindFnOSAccount(db *gorm.DB, identity FnOSIdentity, username, password, mod
 			}
 			role := "user"
 			if userCount == 0 {
-				role = "admin"
+				role = database.RoleSuperAdmin
 			}
 			user = database.User{Username: username, Password: hashedPassword, Role: role, Status: 1, APIKey: auth.GenerateAPIKey(), AuthVersion: 1}
 			if err := tx.Create(&user).Error; err != nil {
@@ -410,11 +416,12 @@ func ChangePassword(db *gorm.DB, userID uint, oldPassword string, oldPasswordMd5
 // omitted — bearer tokens must not be enumerable via the list endpoint.
 // Owners read their own key via GET /api/auth/me.
 type UserResponse struct {
-	ID        uint   `json:"id"`
-	Username  string `json:"username"`
-	Role      string `json:"role"`
-	Status    int    `json:"status"`
-	CreatedAt string `json:"created_at"`
+	ID           uint   `json:"id"`
+	Username     string `json:"username"`
+	Role         string `json:"role"`
+	Status       int    `json:"status"`
+	IsSuperAdmin bool   `json:"is_super_admin"`
+	CreatedAt    string `json:"created_at"`
 }
 
 func GetAllUsers(db *gorm.DB, page int, pageSize int, search string) ([]UserResponse, int64, error) {
@@ -438,25 +445,44 @@ func GetAllUsers(db *gorm.DB, page int, pageSize int, search string) ([]UserResp
 	userResponses := make([]UserResponse, 0, len(users))
 	for _, u := range users {
 		userResponses = append(userResponses, UserResponse{
-			ID:        u.ID,
-			Username:  u.Username,
-			Role:      u.Role,
-			Status:    u.Status,
-			CreatedAt: u.CreatedAt.Format("2006-01-02 15:04:05"),
+			ID:           u.ID,
+			Username:     u.Username,
+			Role:         u.Role,
+			Status:       u.Status,
+			IsSuperAdmin: u.Role == database.RoleSuperAdmin,
+			CreatedAt:    u.CreatedAt.Format("2006-01-02 15:04:05"),
 		})
 	}
 
 	return userResponses, total, nil
 }
 
+// ensureAdminCanManage 校验调用者能不能修改目标账号：
+//   - 超级管理员是第一次注册的账号，任何账号（包括它自己）都不能通过用户管理
+//     接口改它的角色、状态、密码，或删除它；
+//   - 普通管理员只能管理普通用户；任命/降级/禁用/删除/重置管理员账号只有
+//     超级管理员能做。
+func ensureAdminCanManage(actorRole string, target database.User) error {
+	if target.Role == database.RoleSuperAdmin {
+		return ErrSuperAdminProtected
+	}
+	if actorRole != database.RoleSuperAdmin && target.Role == database.RoleAdmin {
+		return ErrAdminManageForbidden
+	}
+	return nil
+}
+
 // UpdateUser updates only the fields an admin is allowed to change (role and
 // status). Sensitive columns (password, api_key, username) are intentionally
 // not updatable here to avoid mass-assignment; use the dedicated endpoints.
-func UpdateUser(db *gorm.DB, userID uint, role *string, status *int) error {
+func UpdateUser(db *gorm.DB, actorRole string, userID uint, role *string, status *int) error {
 	updates := map[string]interface{}{}
 	if role != nil {
-		if *role != "admin" && *role != "user" {
+		if *role != database.RoleAdmin && *role != database.RoleUser {
 			return fmt.Errorf("无效的角色")
+		}
+		if actorRole != database.RoleSuperAdmin {
+			return ErrAdminManageForbidden
 		}
 		updates["role"] = *role
 	}
@@ -480,22 +506,27 @@ func UpdateUser(db *gorm.DB, userID uint, role *string, status *int) error {
 		if err := ensureAdminRemains(tx, target, role, status); err != nil {
 			return err
 		}
+		if err := ensureAdminCanManage(actorRole, target); err != nil {
+			return err
+		}
 		return tx.Model(&target).Updates(updates).Error
 	})
 }
 
 func ensureAdminRemains(db *gorm.DB, target database.User, newRole *string, newStatus *int) error {
-	wasActiveAdmin := target.Role == "admin" && target.Status == 1
+	wasActiveAdmin := database.IsAdminRole(target.Role) && target.Status == 1
 	if !wasActiveAdmin {
 		return nil
 	}
-	stillAdmin := newRole == nil || *newRole == "admin"
+	stillAdmin := newRole == nil || database.IsAdminRole(*newRole)
 	stillActive := newStatus == nil || *newStatus == 1
 	if stillAdmin && stillActive {
 		return nil
 	}
 	var count int64
-	if err := db.Model(&database.User{}).Where("role = ? AND status = ?", "admin", 1).Count(&count).Error; err != nil {
+	if err := db.Model(&database.User{}).
+		Where("role IN ? AND status = ?", []string{database.RoleAdmin, database.RoleSuperAdmin}, 1).
+		Count(&count).Error; err != nil {
 		return err
 	}
 	if count <= 1 {
@@ -504,7 +535,7 @@ func ensureAdminRemains(db *gorm.DB, target database.User, newRole *string, newS
 	return nil
 }
 
-func ToggleUserStatus(db *gorm.DB, userID uint) error {
+func ToggleUserStatus(db *gorm.DB, actorRole string, userID uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		var target database.User
 		if err := tx.First(&target, userID).Error; err != nil {
@@ -520,11 +551,14 @@ func ToggleUserStatus(db *gorm.DB, userID uint) error {
 		if err := ensureAdminRemains(tx, target, nil, &newStatus); err != nil {
 			return err
 		}
+		if err := ensureAdminCanManage(actorRole, target); err != nil {
+			return err
+		}
 		return tx.Model(&target).Update("status", newStatus).Error
 	})
 }
 
-func DeleteUser(db *gorm.DB, userID uint) error {
+func DeleteUser(db *gorm.DB, actorRole string, userID uint) error {
 	return db.Transaction(func(tx *gorm.DB) error {
 		var target database.User
 		if err := tx.First(&target, userID).Error; err != nil {
@@ -535,6 +569,9 @@ func DeleteUser(db *gorm.DB, userID uint) error {
 		}
 		disabled := 0
 		if err := ensureAdminRemains(tx, target, nil, &disabled); err != nil {
+			return err
+		}
+		if err := ensureAdminCanManage(actorRole, target); err != nil {
 			return err
 		}
 		// App guards may retain users their own business data still references.
@@ -557,7 +594,7 @@ func DeleteUser(db *gorm.DB, userID uint) error {
 	})
 }
 
-func ResetPassword(db *gorm.DB, userID uint, newPassword string) error {
+func ResetPassword(db *gorm.DB, actorRole string, userID uint, newPassword string) error {
 	if err := validatePassword(newPassword); err != nil {
 		return err
 	}
@@ -565,23 +602,31 @@ func ResetPassword(db *gorm.DB, userID uint, newPassword string) error {
 	if err != nil {
 		return err
 	}
-	result := db.Model(&database.User{}).Where("id = ?", userID).Updates(map[string]interface{}{
-		"password":     hashedPassword,
-		"auth_version": gorm.Expr("auth_version + 1"),
+	return db.Transaction(func(tx *gorm.DB) error {
+		var target database.User
+		if err := tx.First(&target, userID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrUserNotFound
+			}
+			return err
+		}
+		if err := ensureAdminCanManage(actorRole, target); err != nil {
+			return err
+		}
+		return tx.Model(&target).Updates(map[string]interface{}{
+			"password":     hashedPassword,
+			"auth_version": gorm.Expr("auth_version + 1"),
+		}).Error
 	})
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrUserNotFound
-	}
-	return nil
 }
 
 func ResetAdminPassword(db *gorm.DB) error {
 	var user database.User
-	if err := db.Where("role = ?", "admin").First(&user).Error; err != nil {
-		return fmt.Errorf("未找到管理员账号")
+	if err := db.Where("role = ?", database.RoleSuperAdmin).Order("id ASC").First(&user).Error; err != nil {
+		// 还没执行超级管理员规范化（例如极早的库）时，退回最早的管理员。
+		if err := db.Where("role = ?", database.RoleAdmin).Order("id ASC").First(&user).Error; err != nil {
+			return fmt.Errorf("未找到管理员账号")
+		}
 	}
 
 	defaultPassword := "admin123"
@@ -598,6 +643,61 @@ func ResetAdminPassword(db *gorm.DB) error {
 
 	fmt.Printf("管理员密码已重置为: %s\n", defaultPassword)
 	return nil
+}
+
+// EnsureSuperAdmin 兼容旧库：升级前第一次注册的账号只是 admin。若当前没有超级
+// 管理员，就把最早注册的现存账号（id 最小）设为超级管理员；已有则原地不动。
+// 每次启动调用都幂等，空库无操作。
+func EnsureSuperAdmin(db *gorm.DB) error {
+	var count int64
+	if err := db.Model(&database.User{}).Where("role = ?", database.RoleSuperAdmin).Count(&count).Error; err != nil {
+		return err
+	}
+	if count > 0 {
+		return nil
+	}
+	var first database.User
+	if err := db.Order("id ASC").First(&first).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil
+		}
+		return err
+	}
+	return db.Model(&database.User{}).Where("id = ?", first.ID).Update("role", database.RoleSuperAdmin).Error
+}
+
+// CreateUser 由超级管理员在后台直接添加账号。role 为空时按管理员创建；
+// 只接受 admin / user，不能通过这个入口造出第二个超级管理员。
+func CreateUser(db *gorm.DB, username, password, role string) (database.User, error) {
+	var zero database.User
+	name := strings.TrimSpace(username)
+	if name == "" {
+		return zero, fmt.Errorf("请输入用户名")
+	}
+	if role == "" {
+		role = database.RoleAdmin
+	}
+	if role != database.RoleAdmin && role != database.RoleUser {
+		return zero, fmt.Errorf("无效的角色")
+	}
+	if err := validatePassword(password); err != nil {
+		return zero, err
+	}
+	var existing database.User
+	if err := db.Where("username = ?", name).First(&existing).Error; err == nil {
+		return zero, ErrUserExists
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return zero, err
+	}
+	hashed, err := auth.HashPassword(password)
+	if err != nil {
+		return zero, err
+	}
+	u := database.User{Username: name, Password: hashed, Role: role, Status: 1, APIKey: auth.GenerateAPIKey(), AuthVersion: 1}
+	if err := db.Create(&u).Error; err != nil {
+		return zero, err
+	}
+	return u, nil
 }
 
 func CheckAuth(db *gorm.DB, userID uint, requireLogin string) map[string]interface{} {

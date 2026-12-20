@@ -2,6 +2,20 @@ package database
 
 import "time"
 
+// 用户角色。超级管理员全系统只有一位：第一次注册的账号（升级时把最早注册的
+// 现存账号设为超级管理员）；管理员由超级管理员在后台添加或任命；普通用户没有
+// 后台管理权限。
+const (
+	RoleUser       = "user"
+	RoleAdmin      = "admin"
+	RoleSuperAdmin = "super_admin"
+)
+
+// IsAdminRole 报告角色是否具备后台管理员权限（管理员与超级管理员）。
+func IsAdminRole(role string) bool {
+	return role == RoleAdmin || role == RoleSuperAdmin
+}
+
 type User struct {
 	ID          uint   `gorm:"primarykey"`
 	Username    string `gorm:"uniqueIndex;not null"`

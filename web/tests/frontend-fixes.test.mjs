@@ -421,3 +421,22 @@ test('规则中心使用 typed 表单、审计与软停用，不开放原始脚�
   assert.match(api, /\/api\/worklog\/rules\/resolve/)
   assert.match(view, /expected_version: editing\.value\?\.version/)
 })
+
+test('记工日期条按日显示已记人数并标注底色', async () => {
+  const [view, api] = await Promise.all([
+    readFile(new URL('../src/views/RecordsView.vue', import.meta.url), 'utf8'),
+    readFile(new URL('../src/api/worklog.ts', import.meta.url), 'utf8'),
+  ])
+  assert.match(api, /getRecordDayCounts/)
+  assert.match(api, /\/api\/worklog\/records\/day-counts/)
+  assert.match(view, /getRecordDayCounts/)
+  assert.match(view, /worker_count/)
+  assert.match(view, /\{\{ dayWorkerCount\(d\) \}\}人/)
+  assert.match(view, /v-if="dayWorkerCount\(d\) > 0"[\s\S]{0,900}data-count-badge[\s\S]{0,600}absolute -top-2\.5/)
+  assert.match(view, /w-\[40px\] sm:w-11 py-1\.5/)
+  assert.match(view, /date-chip-recorded/)
+  assert.match(view, /class="date-chip shrink-0"/)
+  assert.match(view, /bg-brand-500\/10/)
+  assert.match(view, /watch\(\[dateOptions, projectFilter\], loadDayCounts\)/)
+  assert.ok((view.match(/await loadDayCounts\(\)/g) || []).length >= 3, '记工保存/一键记工/删除后都应刷新人数')
+})

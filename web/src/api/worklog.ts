@@ -74,7 +74,7 @@ export interface WorkRecord {
   normal_days?: number
   overtime_day_count?: number
   total_days?: number
-  rounding_mode?: 'ceil' | 'floor' | 'round'
+  rounding_mode?: 'ceil' | 'floor' | 'round' | 'half'
   rule_id?: number
   rule_version?: number
   rule_snapshot?: string
@@ -195,7 +195,7 @@ export interface SettlementDetailRecord {
   normal_days?: number
   overtime_days?: number
   total_days?: number
-  rounding_mode?: 'ceil' | 'floor' | 'round'
+  rounding_mode?: 'ceil' | 'floor' | 'round' | 'half'
 }
 // 快照里的一行借支：project_name 是 v0.6.0 新增（历史工资条显示当时的工地名）
 export interface SettlementDetailAdvance {
@@ -311,6 +311,21 @@ export const recordsByDate = (date: string, projectId?: number | 'none') =>
   request.get('/api/worklog/records', {
     params: projectId === undefined ? { date } : { date, project_id: projectId },
   })
+// 记工页顶部日期条：区间内每天的已记工人数（去重）与笔数。
+// 口径与当日列表一致：已审核 + 待审都算，驳回不算；按当前工地上下文过滤。
+export interface DayRecordCount {
+  date: string
+  worker_count: number
+  record_count: number
+}
+export interface DayRecordCountsData {
+  start: string
+  end: string
+  project_id?: number | null
+  days: DayRecordCount[]
+}
+export const getRecordDayCounts = (params: { start: string; end: string; project_id?: number | 'none' }) =>
+  request.get('/api/worklog/records/day-counts', { params })
 export const listRecords = (params?: Record<string, unknown>) => request.get('/api/worklog/records/list', { params })
 export const createRecord = (data: RecordInput) => request.post('/api/worklog/records', data)
 export const updateRecord = (id: number, data: RecordInput) => request.put(`/api/worklog/records/${id}`, data)
@@ -825,7 +840,7 @@ export interface ShiftRule {
   overtime_after_hours: string
   overtime_multiplier: string
   overtime_hours_per_day?: string
-  rounding_mode?: 'ceil' | 'floor' | 'round'
+  rounding_mode?: 'ceil' | 'floor' | 'round' | 'half'
   enabled: boolean
   sort_order: number
 }
@@ -972,7 +987,7 @@ export interface ReconcileItem {
   normal_days?: number
   overtime_days?: number
   total_days?: number
-  rounding_mode?: 'ceil' | 'floor' | 'round'
+  rounding_mode?: 'ceil' | 'floor' | 'round' | 'half'
 }
 export interface ReconcileData {
   worker: Worker

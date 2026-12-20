@@ -43,7 +43,10 @@ export const useAuthStore = defineStore('auth', () => {
   // 网关域下登录态由服务端用网关注入身份回填 user（本地无 token），故以 user 为准；
   // 直连端口 user 也只在 checkAuth 通过后才设置，等价于原来的 !!token && !!user。
   const isAuthenticated = computed(() => !!user.value)
-  const isAdmin = computed(() => user.value?.role === 'admin')
+  // 超级管理员（第一次注册的账号）与管理员都能进后台管理页；
+  // isSuperAdmin 用来区分「能添加/管理管理员」的唯一那位。
+  const isSuperAdmin = computed(() => user.value?.role === 'super_admin')
+  const isAdmin = computed(() => user.value?.role === 'admin' || isSuperAdmin.value)
 
   function clearSession() {
     token.value = ''
@@ -185,5 +188,5 @@ export const useAuthStore = defineStore('auth', () => {
       .catch(() => {})
   }
 
-  return { token, user, requireLogin, allowRegister, setupRequired, siteTitle, siteIcon, siteIconUrl, hasSecurityQuestions, securityPromptDismissed, sessionSource, isAuthenticated, isAdmin, init, resetInit, setToken, setUser, setSiteIcon, endSession, logout, checkSetupRequired, dismissSecurityPrompt, refreshSecurityQuestions }
+  return { token, user, requireLogin, allowRegister, setupRequired, siteTitle, siteIcon, siteIconUrl, hasSecurityQuestions, securityPromptDismissed, sessionSource, isAuthenticated, isAdmin, isSuperAdmin, init, resetInit, setToken, setUser, setSiteIcon, endSession, logout, checkSetupRequired, dismissSecurityPrompt, refreshSecurityQuestions }
 })

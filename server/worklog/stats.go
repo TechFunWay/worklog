@@ -437,9 +437,9 @@ type attendanceCell struct {
 	AmountCents  int64    `json:"amount_cents"`
 	SubsidyCents int64    `json:"subsidy_cents"`
 	DeductCents  int64    `json:"deduct_cents"`
-	NormalDays   int64    `json:"normal_days"`
-	OvertimeDays int64    `json:"overtime_days"`
-	TotalDays    int64    `json:"total_days"`
+	NormalDays   float64  `json:"normal_days"`
+	OvertimeDays float64  `json:"overtime_days"`
+	TotalDays    float64  `json:"total_days"`
 	HasWork      bool     `json:"has_work"`
 	PhotoCheckin bool     `json:"photo_checkin,omitempty"`
 	PhotoOnly    bool     `json:"photo_only"`
@@ -547,14 +547,14 @@ func statsAttendance(db *gorm.DB) gin.HandlerFunc {
 				totalWorkDays += parseFloat(r.ConvertedDays)
 				totalHours += q
 			case TypeHour2DaySplit:
-				cell.Days += float64(r.TotalDays)
-				cell.WorkDays += float64(r.TotalDays)
+				cell.Days += r.TotalDays
+				cell.WorkDays += r.TotalDays
 				cell.NormalDays += r.NormalDays
 				cell.OvertimeDays += r.OvertimeDayCount
 				cell.TotalDays += r.TotalDays
 				cell.Hours += q
-				totalDays += float64(r.TotalDays)
-				totalWorkDays += float64(r.TotalDays)
+				totalDays += r.TotalDays
+				totalWorkDays += r.TotalDays
 				totalHours += q
 			case TypePiece:
 				cell.Pieces += q

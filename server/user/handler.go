@@ -432,7 +432,9 @@ func handleGetUserStats(db *gorm.DB) gin.HandlerFunc {
 			return n, err
 		}
 		total, err := count()
-		admins, adminsErr := count(func(q *gorm.DB) *gorm.DB { return q.Where("role = ?", "admin") })
+		admins, adminsErr := count(func(q *gorm.DB) *gorm.DB {
+			return q.Where("role IN ?", []string{database.RoleAdmin, database.RoleSuperAdmin})
+		})
 		active, activeErr := count(func(q *gorm.DB) *gorm.DB { return q.Where("status = ?", 1) })
 		disabled, disabledErr := count(func(q *gorm.DB) *gorm.DB { return q.Where("status <> ?", 1) })
 		if err != nil || adminsErr != nil || activeErr != nil || disabledErr != nil {
@@ -464,8 +466,10 @@ func handleUpdateUser(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		if err := UpdateUser(db, userID, req.Role, req.Status); err != nil {
-			if errors.Is(err, ErrUserNotFound) {
+		if err := UpdateUser(db, c.GetString("role"), userID, req.Role, req.Status); err != nil {
+			if errors.Is(err, ErrSuperAdminProtected) || errors.Is(err, ErrAdminManageForbidden) {
+				response.ErrorForbidden(c, err.Error())
+			} else if errors.Is(err, ErrUserNotFound) {
 				response.Error(c, http.StatusNotFound, response.CodeNotFound, err.Error())
 			} else {
 				response.ErrorBadRequest(c, err.Error())
@@ -475,6 +479,46 @@ func handleUpdateUser(db *gorm.DB) gin.HandlerFunc {
 
 		audit.Log(db, c, "user_update", "user", userID, "管理员修改用户信息")
 		response.Success(c, nil)
+	}
+}
+
+// handleCreateUser 由超级管理员在后台直接添加管理员账号（也可传 role=user 建普通用户）。
+// 只有超级管理员能调用：普通管理员不能给自己或别人“加一个管理员”。
+func handleCreateUser(db *gorm.DB) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		if c.GetString("role") != database.RoleSuperAdmin {
+			response.ErrorForbidden(c, "只有超级管理员可以添加管理员")
+			return
+		}
+		var req struct {
+			Username string `json:"username" binding:"required"`
+			Password string `json:"password" binding:"required"`
+			Role     string `json:"role"`
+		}
+		if err := c.ShouldBindJSON(&req); err != nil {
+			response.ErrorBadRequest(c, "请输入用户名和密码")
+			return
+		}
+		u, err := CreateUser(db, req.Username, req.Password, req.Role)
+		if err != nil {
+			switch {
+			case errors.Is(err, ErrUserExists):
+				response.Error(c, http.StatusConflict, response.CodeUserExists, err.Error())
+			case errors.Is(err, ErrPasswordTooShort), errors.Is(err, ErrPasswordTooLong):
+				response.ErrorBadRequest(c, err.Error())
+			default:
+				response.ErrorBadRequest(c, err.Error())
+			}
+			return
+		}
+		roleLabel := "管理员"
+		if u.Role == database.RoleUser {
+			roleLabel = "用户"
+		}
+		audit.Log(db, c, "user_create", "user", u.ID, "超级管理员添加"+roleLabel+"："+u.Username)
+		response.Success(c, map[string]interface{}{
+			"id": u.ID, "username": u.Username, "role": u.Role, "status": u.Status,
+		})
 	}
 }
 
@@ -488,8 +532,10 @@ func handleDeleteUser(db *gorm.DB) gin.HandlerFunc {
 			response.ErrorBadRequest(c, "不能删除自己的账号")
 			return
 		}
-		if err := DeleteUser(db, userID); err != nil {
+		if err := DeleteUser(db, c.GetString("role"), userID); err != nil {
 			switch {
+			case errors.Is(err, ErrSuperAdminProtected), errors.Is(err, ErrAdminManageForbidden):
+				response.ErrorForbidden(c, err.Error())
 			case errors.Is(err, ErrUserNotFound):
 				response.Error(c, http.StatusNotFound, response.CodeNotFound, err.Error())
 			case errors.Is(err, ErrLastAdmin), errors.Is(err, ErrUserDeleteBlocked):
@@ -512,8 +558,10 @@ func handleToggleStatus(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		if err := ToggleUserStatus(db, userID); err != nil {
+		if err := ToggleUserStatus(db, c.GetString("role"), userID); err != nil {
 			switch {
+			case errors.Is(err, ErrSuperAdminProtected), errors.Is(err, ErrAdminManageForbidden):
+				response.ErrorForbidden(c, err.Error())
 			case errors.Is(err, ErrUserNotFound):
 				response.Error(c, http.StatusNotFound, response.CodeNotFound, err.Error())
 			case errors.Is(err, ErrLastAdmin):
@@ -543,8 +591,10 @@ func handleResetPassword(db *gorm.DB) gin.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := ResetPassword(db, userID, req.NewPassword); err != nil {
-			if errors.Is(err, ErrPasswordTooShort) || errors.Is(err, ErrPasswordTooLong) {
+		if err := ResetPassword(db, c.GetString("role"), userID, req.NewPassword); err != nil {
+			if errors.Is(err, ErrSuperAdminProtected) || errors.Is(err, ErrAdminManageForbidden) {
+				response.ErrorForbidden(c, err.Error())
+			} else if errors.Is(err, ErrPasswordTooShort) || errors.Is(err, ErrPasswordTooLong) {
 				response.ErrorBadRequest(c, err.Error())
 			} else if errors.Is(err, ErrUserNotFound) {
 				response.Error(c, http.StatusNotFound, response.CodeNotFound, err.Error())
@@ -584,6 +634,7 @@ func RegisterRoutes(publicGroup *gin.RouterGroup, optionalAuthGroup *gin.RouterG
 
 	adminGroup.GET("/users", handleGetAllUsers(db))
 	adminGroup.GET("/users/stats", handleGetUserStats(db))
+	adminGroup.POST("/users", handleCreateUser(db))
 	adminGroup.PUT("/users/:id", handleUpdateUser(db))
 	adminGroup.DELETE("/users/:id", handleDeleteUser(db))
 	adminGroup.PUT("/users/:id/status", handleToggleStatus(db))

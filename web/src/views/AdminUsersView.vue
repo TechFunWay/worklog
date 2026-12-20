@@ -67,6 +67,7 @@
             />
           </div>
           <button @click="reload" class="btn-brand whitespace-nowrap min-h-11">搜索</button>
+          <button v-if="authStore.isSuperAdmin" @click="openCreateAdmin" class="btn-brand whitespace-nowrap min-h-11">添加管理员</button>
         </div>
       </div>
 
@@ -90,7 +91,11 @@
           </div>
         </template>
         <template #cell-role="{ row: user }">
-          <span v-if="user.role === 'admin'" class="badge bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
+          <span v-if="user.role === 'super_admin'" class="badge bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300">
+            <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.39 4.84L18 6.66l-4 3.9.94 5.5L10 13.5l-4.94 2.56.94-5.5-4-3.9 5.61-.82L10 1z"/></svg>
+            超级管理员
+          </span>
+          <span v-else-if="user.role === 'admin'" class="badge bg-violet-100 text-violet-700 dark:bg-violet-500/15 dark:text-violet-300">
             <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.39 4.84L18 6.66l-4 3.9.94 5.5L10 13.5l-4.94 2.56.94-5.5-4-3.9 5.61-.82L10 1z"/></svg>
             管理员
           </span>
@@ -110,14 +115,24 @@
         <template #cell-actions="{ row: user, mobile }">
           <template v-if="mobile">
             <button class="btn-ghost !px-3 min-h-11 text-xs" @click="openJoin(user)">加入班组</button>
-            <button class="btn-ghost !px-3 min-h-11 text-xs" @click="handleToggleStatus(user)">{{ user.status === 1 ? '禁用' : '启用' }}</button>
-            <button class="btn-ghost !px-3 min-h-11 text-xs" @click="handleResetPassword(user)">重置密码</button>
-            <button class="btn-ghost !px-3 min-h-11 text-xs !text-red-500" @click="handleDelete(user)">删除</button>
+            <template v-if="canEditAccount(user)">
+              <button v-if="authStore.isSuperAdmin && user.id !== authStore.user?.id" class="btn-ghost !px-3 min-h-11 text-xs" @click="handleToggleRole(user)">{{ user.role === 'admin' ? '取消管理员' : '设为管理员' }}</button>
+              <button class="btn-ghost !px-3 min-h-11 text-xs" @click="handleToggleStatus(user)">{{ user.status === 1 ? '禁用' : '启用' }}</button>
+              <button class="btn-ghost !px-3 min-h-11 text-xs" @click="handleResetPassword(user)">重置密码</button>
+              <button class="btn-ghost !px-3 min-h-11 text-xs !text-red-500" @click="handleDelete(user)">删除</button>
+            </template>
+            <span v-else-if="user.role === 'super_admin'" class="self-center text-[11px] text-muted-foreground">首次注册账号 · 受保护</span>
+            <span v-else class="self-center text-[11px] text-muted-foreground">仅超级管理员可管理</span>
           </template>
           <template v-else>
             <button @click="openJoin(user)" title="加入班组" class="icon-btn hover:text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-500/10">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
             </button>
+            <template v-if="canEditAccount(user)">
+              <button v-if="authStore.isSuperAdmin && user.id !== authStore.user?.id" @click="handleToggleRole(user)" :title="user.role === 'admin' ? '取消管理员' : '设为管理员'" class="icon-btn hover:text-violet-600 hover:bg-violet-50 dark:hover:bg-violet-500/10">
+                <svg v-if="user.role === 'admin'" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 12h14"/></svg>
+                <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4"/></svg>
+              </button>
             <button @click="handleToggleStatus(user)" :title="user.status === 1 ? '禁用' : '启用'" class="icon-btn hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-500/10">
               <svg v-if="user.status === 1" class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728L5.636 5.636"/></svg>
               <svg v-else class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"/></svg>
@@ -128,6 +143,7 @@
             <button @click="handleDelete(user)" title="删除" class="icon-btn hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-500/10">
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"/></svg>
             </button>
+            </template>
           </template>
         </template>
       </DataList>
@@ -163,6 +179,32 @@
         <div class="flex gap-3 pt-1">
           <button @click="resetModalVisible = false" class="btn-ghost flex-1 min-h-11">取消</button>
           <button @click="confirmResetPassword" :disabled="resetLoading" class="btn-brand flex-1 min-h-11">{{ resetLoading ? '重置中...' : '确认重置' }}</button>
+        </div>
+      </div>
+    </Modal>
+
+    <!-- 添加管理员：仅超级管理员可见入口，新建账号直接是管理员（role=admin）。 -->
+    <Modal v-model="createModalVisible" title="添加管理员">
+      <div class="space-y-3">
+        <p class="text-xs leading-relaxed text-muted-foreground">
+          新账号拥有管理员权限，可进入「用户管理」「系统配置」「操作日志」。超级管理员全系统只有第一次注册的那一个账号。
+        </p>
+        <div>
+          <label class="block text-sm font-medium text-foreground mb-1.5">用户名</label>
+          <input v-model="createUsername" type="text" class="input-field" placeholder="管理员登录名" autocomplete="off" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-foreground mb-1.5">初始密码</label>
+          <input v-model="createPassword" type="password" class="input-field" placeholder="至少 6 位" autocomplete="new-password" />
+        </div>
+        <div>
+          <label class="block text-sm font-medium text-foreground mb-1.5">确认密码</label>
+          <input v-model="createPasswordConfirm" type="password" class="input-field" placeholder="再输入一次初始密码" autocomplete="new-password" />
+        </div>
+        <div v-if="createMsg" class="text-sm text-destructive bg-destructive/10 px-3 py-2 rounded-lg">{{ createMsg }}</div>
+        <div class="flex gap-3 pt-1">
+          <button @click="createModalVisible = false" class="btn-ghost flex-1 min-h-11">取消</button>
+          <button @click="submitCreateAdmin" :disabled="createLoading" class="btn-brand flex-1 min-h-11">{{ createLoading ? '创建中...' : '创建管理员' }}</button>
         </div>
       </div>
     </Modal>
@@ -252,9 +294,12 @@ import type { ListColumn } from '../components/dataList'
 import SelectMenu from '../components/SelectMenu.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Toast from '../components/Toast.vue'
-import { getUsers, getUserStats, toggleUserStatus, deleteUser, resetUserPassword } from '../api/user'
+import { getUsers, getUserStats, toggleUserStatus, deleteUser, resetUserPassword, updateUser, createUser } from '../api/user'
 import { listTeams, addTeamMember, type TeamCard } from '../api/worklog'
 import { passwordValidationError } from '../utils/password'
+import { useAuthStore } from '../stores/auth'
+
+const authStore = useAuthStore()
 
 const users = ref<any[]>([])
 // 桌面表格列；手机卡片展示用户、角色、创建时间与操作。
@@ -263,7 +308,7 @@ const columns: ListColumn[] = [
   { key: 'role', label: '角色' },
   { key: 'status', label: '状态', role: 'status', width: '96px' },
   { key: 'created_at', label: '创建时间' },
-  { key: 'actions', label: '操作', role: 'actions', width: '190px' },
+  { key: 'actions', label: '操作', role: 'actions', width: '230px' },
 ]
 const search = ref('')
 const page = ref(1)
@@ -314,6 +359,14 @@ const resetTarget = ref<any>(null)
 const resetNewPassword = ref('')
 const resetLoading = ref(false)
 const resetMsg = ref('')
+
+// 添加管理员（只有超级管理员有入口）
+const createModalVisible = ref(false)
+const createUsername = ref('')
+const createPassword = ref('')
+const createPasswordConfirm = ref('')
+const createLoading = ref(false)
+const createMsg = ref('')
 
 const avatarPalette = [
   'bg-gradient-to-br from-indigo-500 to-purple-500',
@@ -441,6 +494,82 @@ async function confirmResetPassword() {
   } finally {
     resetLoading.value = false
   }
+}
+
+// ---- 管理员管理（仅超级管理员） ----
+
+// 超级管理员（第一次注册的账号）谁都不能改；管理员账号只有超级管理员能改；
+// 普通管理员只能管理普通用户。与后端 ensureAdminCanManage 同一口径。
+function canEditAccount(user: any) {
+  if (user.role === 'super_admin') return false
+  if (user.role === 'admin' && !authStore.isSuperAdmin) return false
+  return true
+}
+
+function openCreateAdmin() {
+  createUsername.value = ''
+  createPassword.value = ''
+  createPasswordConfirm.value = ''
+  createMsg.value = ''
+  createModalVisible.value = true
+}
+
+async function submitCreateAdmin() {
+  const name = createUsername.value.trim()
+  if (!name) {
+    createMsg.value = '请输入用户名'
+    return
+  }
+  const validationError = passwordValidationError(createPassword.value)
+  if (validationError) {
+    createMsg.value = validationError
+    return
+  }
+  if (createPassword.value !== createPasswordConfirm.value) {
+    createMsg.value = '两次输入的密码不一致'
+    return
+  }
+  createLoading.value = true
+  createMsg.value = ''
+  try {
+    const res = await createUser({ username: name, password: createPassword.value, role: 'admin' })
+    if (res.data?.code === 0) {
+      createModalVisible.value = false
+      toast(`已添加管理员 ${name}`)
+      page.value = 1
+      await loadUsers()
+    } else {
+      createMsg.value = res.data?.message || '添加失败'
+    }
+  } catch (err: any) {
+    createMsg.value = err?.response?.data?.message || '网络错误'
+  } finally {
+    createLoading.value = false
+  }
+}
+
+function handleToggleRole(user: any) {
+  const makeAdmin = user.role !== 'admin'
+  askConfirm(
+    makeAdmin ? '设为管理员' : '取消管理员',
+    makeAdmin
+      ? `确定把 ${user.username} 设为管理员？设为管理员后可进入用户管理、系统配置与操作日志。`
+      : `确定把 ${user.username} 改回普通用户？改回后该账号将不能再进入后台管理页。`,
+    async () => {
+      try {
+        const res = await updateUser(user.id, { role: makeAdmin ? 'admin' : 'user' })
+        if (res.data?.code === 0) {
+          await loadUsers()
+          toast(makeAdmin ? '已设为管理员' : '已取消管理员')
+        } else {
+          toast(res.data?.message || '操作失败，请稍后重试', 'error')
+        }
+      } catch (e: any) {
+        toast(e?.response?.data?.message || '操作失败，请稍后重试', 'error')
+      }
+    },
+    makeAdmin ? '设为管理员' : '取消管理员',
+  )
 }
 
 // ---- 加入班组 ----

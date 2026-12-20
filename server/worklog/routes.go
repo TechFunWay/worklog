@@ -36,6 +36,7 @@ func setupRoutes(api *gin.RouterGroup, db *gorm.DB) {
 	// 记工
 	g.GET("/records", recordsByDate(db))
 	g.GET("/records/list", listRecords(db))
+	g.GET("/records/day-counts", recordDayCounts(db)) // 日期条：每日已记工人数
 	g.POST("/records", createRecord(db))
 	g.POST("/records/batch", batchCreateRecords(db))
 	g.PUT("/records/:id", updateRecord(db))

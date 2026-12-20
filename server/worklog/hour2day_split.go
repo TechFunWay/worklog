@@ -4,20 +4,29 @@ import (
 	"fmt"
 	"math/big"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"gorm.io/gorm"
 )
+
+// formatDayCount 把天数转成展示文本：整数不带小数点，半天（0.5）等小数照实显示。
+func formatDayCount(v float64) string {
+	return strconv.FormatFloat(v, 'f', -1, 64)
+}
 
 const (
 	TypeHour2DaySplit = "hour2day_split"
 	RoundCeil         = "ceil"
 	RoundFloor        = "floor"
 	RoundNearest      = "round"
+	// RoundHalf 按半天计（GitHub issue #1）：以 0.5 天为一个计工单位，
+	// 不足半天按半天。比如 8h=1天 时，4h 记 0.5 天，不再被 ceil 抹成 1 天。
+	RoundHalf = "half"
 )
 
 func validRoundingMode(mode string) bool {
-	return mode == RoundCeil || mode == RoundFloor || mode == RoundNearest
+	return mode == RoundCeil || mode == RoundFloor || mode == RoundNearest || mode == RoundHalf
 }
 
 var workHoursPattern = regexp.MustCompile(`^\d{1,2}(\.\d{1,2})?$`)
@@ -67,7 +76,17 @@ func formatRatText(r *big.Rat) string {
 	}
 	return s
 }
-func roundHoursToDays(hours, hoursPerDay *big.Rat, mode string) (int64, error) {
+// roundRatToInt64 把 big.Rat 取整（调用方已处理 ceil/round 的数值），
+// 超出 int64 范围时返回错误。
+func roundRatToInt64(q *big.Rat) (int64, error) {
+	n := new(big.Int).Quo(q.Num(), q.Denom())
+	if !n.IsInt64() {
+		return 0, fmt.Errorf("折算天数超出范围")
+	}
+	return n.Int64(), nil
+}
+
+func roundHoursToDays(hours, hoursPerDay *big.Rat, mode string) (float64, error) {
 	if hours == nil || hours.Sign() < 0 || hoursPerDay == nil || hoursPerDay.Sign() <= 0 {
 		return 0, fmt.Errorf("工时或折算基数不正确")
 	}
@@ -87,26 +106,37 @@ func roundHoursToDays(hours, hoursPerDay *big.Rat, mode string) (int64, error) {
 		if !n.IsInt64() {
 			return 0, fmt.Errorf("折算天数超出范围")
 		}
-		return n.Int64(), nil
+		return float64(n.Int64()), nil
 	case RoundFloor:
-		n := new(big.Int).Quo(q.Num(), q.Denom())
-		if !n.IsInt64() {
-			return 0, fmt.Errorf("折算天数超出范围")
+		n, err := roundRatToInt64(q)
+		if err != nil {
+			return 0, err
 		}
-		return n.Int64(), nil
+		return float64(n), nil
 	case RoundNearest:
 		q.Add(q, new(big.Rat).SetFrac64(1, 2))
+		n, err := roundRatToInt64(q)
+		if err != nil {
+			return 0, err
+		}
+		return float64(n), nil
+	case RoundHalf:
+		// 半天一个计工单位：把商放大 2 倍后向上取整，再折回天数（0.5 的整数倍）。
+		q.Mul(q, new(big.Rat).SetInt64(2))
 		n := new(big.Int).Quo(q.Num(), q.Denom())
+		if new(big.Int).Mod(q.Num(), q.Denom()).Sign() != 0 {
+			n.Add(n, big.NewInt(1))
+		}
 		if !n.IsInt64() {
 			return 0, fmt.Errorf("折算天数超出范围")
 		}
-		return n.Int64(), nil
+		return float64(n.Int64()) / 2, nil
 	default:
 		return 0, fmt.Errorf("不足一个计工单位的处理方式不正确")
 	}
 }
 
-func computeSplitWorkDays(normalHours, overtimeHours, normalPerDay, overtimePerDay *big.Rat, mode string) (normalDays, overtimeDays, totalDays int64, err error) {
+func computeSplitWorkDays(normalHours, overtimeHours, normalPerDay, overtimePerDay *big.Rat, mode string) (normalDays, overtimeDays, totalDays float64, err error) {
 	normalDays, err = roundHoursToDays(normalHours, normalPerDay, mode)
 	if err != nil {
 		return 0, 0, 0, err
@@ -210,11 +240,11 @@ func validateHour2DaySplitInput(db *gorm.DB, uid uint, teamID *uint, in *recordI
 	if deduct < 0 || deduct > maxDeductCents {
 		return fmt.Errorf("扣款金额不正确")
 	}
-	const maxInt64 = int64(^uint64(0) >> 1)
-	if price > 0 && totalDays > maxInt64/price {
+	// issue #1：半天制下 totalDays 是 0.5 的整数倍，工钱用 big.Rat 精确算并四舍五入到分。
+	wage, err := computeAmountCentsChecked(new(big.Rat).SetFloat64(totalDays), price)
+	if err != nil {
 		return fmt.Errorf("工钱超出范围")
 	}
-	wage := totalDays * price
 	total, err := checkedAmountTotal(wage, subsidy, deduct)
 	if err != nil {
 		return err

@@ -5,7 +5,18 @@
       <div class="absolute -top-16 -right-16 w-64 h-64 rounded-full bg-white/10 blur-2xl"></div>
       <div class="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4">
         <div class="min-w-0">
-          <p class="text-white/80 text-xs sm:text-sm font-medium">{{ greeting }}，{{ authStore.user?.username || '师傅' }} 👷</p>
+          <p class="flex flex-wrap items-center gap-1.5 text-white/80 text-xs sm:text-sm font-medium">
+            <span>{{ greeting }}，{{ authStore.user?.username || '师傅' }} 👷</span>
+            <!-- 版本号在首页左上角（原先放右上角，按用户反馈挪回左侧）；悬停看完整构建信息 -->
+            <span
+              v-if="versionInfo"
+              :title="versionTitle"
+              class="inline-flex items-center gap-1 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-medium text-white/90 tabular-nums sm:px-2"
+            >
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-300"></span>
+              {{ versionInfo }}
+            </span>
+          </p>
           <h1 class="text-lg sm:text-3xl font-extrabold text-white mt-0.5 sm:mt-1 font-display leading-tight">
             {{ isWorker ? '我的记工月报' : stats.month + ' 记工月报' }}
           </h1>
@@ -118,6 +129,7 @@ import { useAuthStore } from '../stores/auth'
 import { useWorklogStore } from '../stores/worklog'
 import { statsDashboard, statsMonthly, statsByProject, unsettledList, getAttendance, type DashboardStats, type MonthlyStatRow, type ProjectStatRow, type workerUnsettledRow } from '../api/worklog'
 import { fmtMoney } from '../utils/format'
+import { getVersion } from '../api/config'
 import DashboardCharts from '../components/DashboardCharts.vue'
 
 const authStore = useAuthStore()
@@ -141,6 +153,8 @@ const unsettled = ref<workerUnsettledRow[]>([])
 const workerAtt = ref<{ days: number; hours: number; rest_count: number } | null>(null)
 const workerRows = ref<MonthlyStatRow[]>([])
 const projectRows = ref<ProjectStatRow[]>([])
+const versionInfo = ref('')
+const versionTitle = ref('')
 
 const statCards = computed(() => [
   { label: isWorker.value ? '本月工钱' : '本月应付工资', value: fmtMoney(stats.value.month_work_cents), icon: '💰', bg: 'bg-amber-400/15 text-amber-500', sub: `${stats.value.month_record_count} 条记工` },
@@ -170,6 +184,14 @@ const quickActions = computed(() => isWorker.value
 onMounted(async () => {
   await store.load()
   await store.refreshReview()
+  try {
+    const v = await getVersion()
+    if (v.data?.code === 0) {
+      const d = v.data.data
+      versionInfo.value = `${d.version}`
+      versionTitle.value = [d.appName, d.version, d.buildTime, d.gitCommit].filter(Boolean).join(' · ')
+    }
+  } catch {}
   try {
     const d = await statsDashboard()
     if (d.data?.code === 0) stats.value = d.data.data

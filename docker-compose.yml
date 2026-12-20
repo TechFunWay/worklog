@@ -1,31 +1,100 @@
-# 部署文件（随发行产物分发）
-# 本文件由发行脚本复制到 release/<版本>/ 目录，镜像版本号自动替换为当前版本。
+# =============================================================================
+# 工记 · Docker Compose 部署文件（镜像固定为本次发行版本）
+# =============================================================================
 #
-# 用法：
-#   cd release/<版本>
-#   docker compose up -d
+# 【完全没用过 Docker 的，按这 5 步做】
+#   1. 先装 Docker Desktop（Windows / macOS）或 Docker Engine + Compose（Linux），
+#      确认终端里 docker compose version 能输出版本号。
+#   2. 把本文件放在自己准备的一个文件夹里，用命令行进入这个文件夹。
+#      GitHub 发行版附件里的文件名带版本号，如 docker-compose.v0.9.0.yml；
+#      下面的命令如果文件名不是 docker-compose.yml，就把 -f 后面的名字换成实际文件名。
+#   3. 执行：docker compose -f <你的文件名> pull   （第一次用、或升级到新版本时下载镜像）
+#   4. 执行：docker compose -f <你的文件名> up -d  （启动；-d 表示后台运行）
+#   5. 浏览器打开 http://localhost:8909 （改过 ports 左边端口就用你改的那个端口）。
+#   查看状态：docker compose ps       查看日志：docker compose logs -f techfunway-worklog
 #
-# 镜像说明：
-#   - 本机已构建：make build-docker 生成 techfunways/worklog:<版本>
-#   - 远程部署：需先将对应版本镜像推送到镜像仓库后再拉取
+# 【数据放在哪里？（默认就在本文件旁边！）】
+#   默认把数据存在本文件同级的 data 文件夹：本文件在哪里，data 就在哪里。
+#   文件夹会在第一次 up -d 时自动创建；里面是数据库、上传文件、日志和导出文件，请一起备份。
+#   - 保留数据升级：docker compose pull 然后 docker compose up -d 就够了。
+#   - 彻底清空、重新开始（会丢掉全部数据，先备份！）：
+#       1) 先停掉服务：docker compose down
+#       2) 删除本文件旁边的 data 文件夹（Windows 在文件管理器里删；macOS/Linux：rm -rf ./data）
+#       3) 再启动：docker compose up -d
+#     注意：默认是绑定文件夹，docker compose down -v 不会删这个 data 文件夹；要手动删它。
+#   - 备份：登录应用后「数据备份」页可导出/备份数据。
+#   - 新版默认绑定目录 ./data；旧版曾用 Docker 命名卷 techfunway-worklog-data
+#     （默认实际名字带项目前缀，如 worklog_techfunway-worklog-data）。
+#     旧版本的旧卷还在，想保留旧数据请看下面的「旧版命名卷迁移」。
 #
-# 升级方式：
-#   切换到新版本发行目录后执行 docker compose up -d；
-#   数据（SQLite/上传文件/日志/配置）持久化在 named volume 中，升级不丢数据。
+# 【本文件和其他 compose 的区别】
+#   docker-compose.yml（本文件）—— build-all 生成时把镜像 tag 写成本次发版版本。
+#   docker-compose.v<版本>.yml     —— 与固定版本相同，GitHub 附件里的名字带版本号。
+#   docker-compose.latest.yml      —— 永远用 latest，Watchtower 会自动拉新；不要自动升级别用。
+#
+# 【旧版命名卷迁移（旧版用户才需要）】
+#   旧版 compose 用的是 Docker 命名卷 techfunway-worklog-data；新版默认读写本文件旁的 ./data。
+#   先在本文件目录 docker compose down，再查一下旧卷的实际名字：
+#     docker volume ls | grep worklog
+#   把 <旧卷名> 换成查到的名字（常见为 worklog_techfunway-worklog-data），执行：
+#     docker run --rm -v <旧卷名>:/from -v "$PWD/data":/to alpine sh -c "cp -av /from/. /to/"
+#   Windows PowerShell 把 $PWD 换成当前目录完整路径，例如 D:/Docker/worklog（路径用 / 也可）。
+#   然后 docker compose up -d。确认迁移成功后旧卷可自行 docker volume rm <旧卷名>。
+#   没有旧卷或不要旧数据：不用迁移，直接 up -d 就会新建空 ./data 文件夹。
+#
+# 【遇到问题】
+#   - 端口被占用（bind: address already in use）：把下面 ports 左边的 8909 改成 8910 等空端口。
+#   - 拉不到镜像：先确认能访问 Docker Hub，或看 docker compose pull 的报错。
+#   - 打不开页面：先 docker compose ps 看是否 Running，再 docker compose logs --tail 100 techfunway-worklog。
+#   - 升级后起不来：看 docker compose logs techfunway-worklog。
+#   - 本文件里 # 开头都是注释，Docker 会忽略；要启用某条被注释的配置，删掉行首的“# ”。
+# =============================================================================
+
+# Compose 文件格式版本。Docker Compose v2 会忽略它，保持原样即可。
+version: '3.8'
+
+# 本文件要启动的容器服务列表（一个 service 就是一块缩进）。
 services:
   techfunway-worklog:
+    # 使用的镜像，格式 仓库名:标签。固定版本：不手工改就不会自动升级。
+    # 想升级：把下面版本号改成新版本（或换新版文件）后，docker compose pull && docker compose up -d。
     image: techfunways/worklog:latest
+
+    # 容器名字，在 Docker Desktop 和 docker ps 里看到的就是它。同机不能和别的容器重名。
     container_name: techfunway-worklog
+
+    # 端口映射 "宿主机端口:容器内端口"。
+    # 左边是浏览器访问用端口，可以改；右边是容器里的应用端口，默认 8909，通常不要动。
+    # 左边被占用就改成 "8910:8909"：浏览器访问 http://localhost:8910。
     ports:
       - "8909:8909"
-    volumes:
-      # 数据库、上传文件、日志和配置均持久化在此卷中。
-      - techfunway-worklog-data:/app/data
-    environment:
-      - ENV=release
-      - DATA_DIR=/app/data
-    command: ["-data-dir", "/app/data", "-web-dir", "./static/dist"]
-    restart: unless-stopped
 
-volumes:
-  techfunway-worklog-data:
+    # 数据绑定挂载 "宿主机文件夹:容器内目录"。
+    # 默认挂本文件同级的 ./data 文件夹（Docker 会自动创建），数据库、上传文件、日志和导出文件都在这里。
+    # 删除本文件旁边的 data 文件夹并重启，就是全新空数据；升级时别删它。
+    # 右边 /app/data 必须和 environment 的 DATA_DIR 一致，一般不要改。
+    volumes:
+      - ./data:/app/data
+
+    # 环境变量（KEY=值）。上面的默认值不写也行。要启用被注释的项：删掉行首“# - ”里的“# ”。
+    environment:
+      # 运行日志模式：release = 正式使用（默认，推荐）；debug = 排查问题用，日志更详细。
+      - ENV=release
+
+      # 容器内的数据目录。必须和上面 volumes 的右侧（/app/data）一致；一般不要改。
+      - DATA_DIR=/app/data
+
+      # 对外公开接口每分钟限流次数，0 = 不限。默认 20。
+      # - RATE_LIMIT=20
+
+      # 允许跨域访问的来源，* = 全部允许。
+      # - CORS_ORIGIN=*
+
+      # 日志保留天数，0 = 永久保留。
+      # - LOG_RETENTION_DAYS=30
+
+    # 启动命令：-data-dir 必须与上面 DATA_DIR 一致；-web-dir 是镜像里前端文件的路径，一般不要改。
+    command: ["-data-dir", "/app/data", "-web-dir", "./static/dist"]
+
+    # 容器退出后自动重启：unless-stopped = 除非你手动停止，否则总是自动重启（推荐）。不想自动重启可改 no。
+    restart: unless-stopped

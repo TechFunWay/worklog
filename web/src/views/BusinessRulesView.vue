@@ -419,6 +419,7 @@ const roundingOptions = [
   { value: "ceil", label: "不足按一天" },
   { value: "floor", label: "不足不计" },
   { value: "round", label: "四舍五入" },
+  { value: "half", label: "按半天计" },
 ]
 
 interface RuleForm {

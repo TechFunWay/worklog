@@ -34,6 +34,7 @@
               <tr class="bg-muted text-muted-foreground text-xs">
                 <th class="text-left font-semibold px-2.5 sm:px-4 py-2 sm:py-3 whitespace-nowrap">工人</th>
                 <th class="text-right font-semibold px-2.5 sm:px-4 py-2 sm:py-3 whitespace-nowrap tabular-nums">出勤（天）</th>
+                <th class="text-right font-semibold px-2.5 sm:px-4 py-2 sm:py-3 whitespace-nowrap tabular-nums" title="按取整规则折算后的工日数，半天制下 4h 记 0.5 天">折算工日</th>
                 <th class="text-right font-semibold px-2.5 sm:px-4 py-2 sm:py-3 whitespace-nowrap tabular-nums">工时（小时）</th>
                 <th class="text-right font-semibold px-2.5 sm:px-4 py-2 sm:py-3 whitespace-nowrap tabular-nums">计件数量</th>
                 <th class="text-right font-semibold px-2.5 sm:px-4 py-2 sm:py-3 whitespace-nowrap tabular-nums">应发工资</th>
@@ -45,6 +46,7 @@
               <tr v-for="r in monthly" :key="r.worker_id" class="hover:bg-muted/50">
                 <td class="px-4 py-3 font-semibold text-foreground">{{ r.worker_name }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ r.attend_days }}</td>
+                <td class="px-4 py-3 text-right tabular-nums">{{ fmtQty(r.work_days) }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ r.hours }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ r.pieces }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ fmtMoney(r.work_amount_cents) }}</td>
@@ -56,6 +58,7 @@
               <tr class="bg-muted/50 font-bold">
                 <td class="px-4 py-3">合计</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.attend_days }}</td>
+                <td class="px-4 py-3 text-right tabular-nums">{{ fmtQty(totalRow.work_days) }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.hours }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ totalRow.pieces }}</td>
                 <td class="px-4 py-3 text-right tabular-nums">{{ fmtMoney(totalRow.work) }}</td>
@@ -73,7 +76,7 @@
               <span class="font-bold tabular-nums" :class="r.payable_cents < 0 ? 'text-red-500' : 'text-emerald-600 dark:text-emerald-400'">{{ fmtMoney(r.payable_cents) }}</span>
             </div>
             <div class="text-xs text-muted-foreground mt-1">
-              出勤 {{ r.attend_days }} 天 · 工时 {{ r.hours }} 时 · 计件 {{ r.pieces }} · 应发 {{ fmtMoney(r.work_amount_cents) }}
+              出勤 {{ r.attend_days }} 天 · 折算 {{ fmtQty(r.work_days) }} 工日 · 工时 {{ r.hours }} 时 · 计件 {{ r.pieces }} · 应发 {{ fmtMoney(r.work_amount_cents) }}
               <template v-if="r.advance_cents > 0"> · 借支 {{ fmtMoney(r.advance_cents) }}</template>
             </div>
           </div>
@@ -204,7 +207,7 @@ import PageHeader from '../components/PageHeader.vue'
 import SelectMenu from '../components/SelectMenu.vue'
 import Toast from '../components/Toast.vue'
 import { statsMonthly, statsRange, statsByProject, listWorkers, listProjects, downloadExport, type MonthlyStatRow, type ProjectStatRow, type WorkRecord, type Worker, type Project } from '../api/worklog'
-import { fmtMoney, TYPE_LABELS, todayStr } from '../utils/format'
+import { fmtMoney, fmtQty, TYPE_LABELS, todayStr } from '../utils/format'
 
 // 导出：走带认证的 blob 下载（<a href> 在直连端口会 401）
 const exporting = ref(false)
@@ -279,9 +282,10 @@ async function loadProject() {
 }
 
 const totalRow = computed(() => {
-  const t = { attend_days: 0, hours: 0, pieces: 0, work: 0, advance: 0, net: 0 }
+  const t = { attend_days: 0, work_days: 0, hours: 0, pieces: 0, work: 0, advance: 0, net: 0 }
   for (const r of monthly.value) {
     t.attend_days += r.attend_days
+    t.work_days += r.work_days
     t.hours += r.hours
     t.pieces += r.pieces
     t.work += r.work_amount_cents
@@ -289,6 +293,7 @@ const totalRow = computed(() => {
     t.net += r.payable_cents
   }
   t.attend_days = Math.round(t.attend_days)
+  t.work_days = +t.work_days.toFixed(2)
   t.hours = +t.hours.toFixed(2)
   t.pieces = +t.pieces.toFixed(2)
   return t

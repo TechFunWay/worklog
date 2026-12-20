@@ -1,4 +1,4 @@
-export type RoundingMode = 'ceil' | 'floor' | 'round'
+export type RoundingMode = 'ceil' | 'floor' | 'round' | 'half'
 
 export function roundHoursToDays(hours: number | string, perDay: number | string, mode: RoundingMode): number {
   const h = Number(hours)
@@ -7,6 +7,8 @@ export function roundHoursToDays(hours: number | string, perDay: number | string
   const q = h / base
   if (mode === 'floor') return Math.floor(q + 1e-9)
   if (mode === 'round') return Math.floor(q + 0.5 + 1e-9)
+  // 按半天计：以 0.5 天为一个计工单位，不足半天按半天（4h/8h=0.5 → 0.5 天）。
+  if (mode === 'half') return Math.ceil(q * 2 - 1e-9) / 2
   return Math.ceil(q - 1e-9)
 }
 
@@ -25,5 +27,6 @@ export function computeSplitDays(
 export function roundingLabel(mode: RoundingMode) {
   if (mode === 'floor') return '不足不计'
   if (mode === 'round') return '四舍五入'
+  if (mode === 'half') return '按半天计'
   return '不足按一天'
 }

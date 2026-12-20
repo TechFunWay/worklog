@@ -182,7 +182,7 @@ func setUserContext(c *gin.Context, user database.User) {
 
 func RequireAdmin() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if c.GetString("role") != "admin" {
+		if !database.IsAdminRole(c.GetString("role")) {
 			response.ErrorForbidden(c, "禁止访问")
 			c.Abort()
 			return

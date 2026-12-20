@@ -10,7 +10,7 @@ import (
 func TestRoundHoursToDaysModes(t *testing.T) {
 	cases := []struct {
 		hours, base, mode string
-		want              int64
+		want              float64
 	}{
 		{"7", "8", RoundCeil, 1},
 		{"7", "8", RoundFloor, 0},
@@ -18,12 +18,18 @@ func TestRoundHoursToDaysModes(t *testing.T) {
 		{"3", "8", RoundNearest, 0},
 		{"8", "8", RoundFloor, 1},
 		{"0", "8", RoundCeil, 0},
+		// issue #1：按半天计——4h/8h=0.5 不再被 ceil 抹成 1 天。
+		{"4", "8", RoundHalf, 0.5},
+		{"1", "8", RoundHalf, 0.5},
+		{"6", "8", RoundHalf, 1},
+		{"8", "8", RoundHalf, 1},
+		{"20", "8", RoundHalf, 2.5},
 	}
 	for _, c := range cases {
 		t.Run(c.hours+"-"+c.mode, func(t *testing.T) {
 			got, err := roundHoursToDays(rat(c.hours), rat(c.base), c.mode)
 			if err != nil || got != c.want {
-				t.Fatalf("roundHoursToDays(%s,%s,%s)=%d,%v, want %d", c.hours, c.base, c.mode, got, err, c.want)
+				t.Fatalf("roundHoursToDays(%s,%s,%s)=%v,%v, want %v", c.hours, c.base, c.mode, got, err, c.want)
 			}
 		})
 	}
@@ -32,11 +38,11 @@ func TestRoundHoursToDaysModes(t *testing.T) {
 func TestComputeSplitWorkDays(t *testing.T) {
 	normal, overtime, total, err := computeSplitWorkDays(rat("8"), rat("4"), rat("8"), rat("4"), RoundCeil)
 	if err != nil || normal != 1 || overtime != 1 || total != 2 {
-		t.Fatalf("正常8h+加班4h 应折算2天，实际 %d,%d,%d,%v", normal, overtime, total, err)
+		t.Fatalf("正常8h+加班4h 应折算2天，实际 %v,%v,%v,%v", normal, overtime, total, err)
 	}
 	normal, overtime, total, err = computeSplitWorkDays(rat("10"), rat("0"), rat("8"), rat("4"), RoundCeil)
 	if err != nil || normal != 2 || overtime != 0 || total != 2 {
-		t.Fatalf("正常10h 应向上取整2天，实际 %d,%d,%d,%v", normal, overtime, total, err)
+		t.Fatalf("正常10h 应向上取整2天，实际 %v,%v,%v,%v", normal, overtime, total, err)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
+	"smallgo/server/database"
 	"smallgo/server/response"
 )
 
@@ -74,7 +75,7 @@ func handleGetUserConfigMeta(db *gorm.DB) gin.HandlerFunc {
 func handleGetAllConfigs(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		isAdmin := c.GetString("role") == "admin"
+		isAdmin := database.IsAdminRole(c.GetString("role"))
 		var systemConfigs map[string]string
 		var err error
 		if isAdmin {
@@ -109,7 +110,7 @@ func handleGetAllConfigs(db *gorm.DB) gin.HandlerFunc {
 func handleUpdateConfig(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		userID := c.GetUint("userID")
-		isAdmin := c.GetString("role") == "admin"
+		isAdmin := database.IsAdminRole(c.GetString("role"))
 		var req struct {
 			Key string `json:"key" binding:"required"`
 			// Value 允许空串：site_icon 等字符串配置需要「恢复默认」语义。

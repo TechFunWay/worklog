@@ -164,9 +164,10 @@
 - CSV / JSON 导出，管理员可下载数据库快照备份
 
 ### 账号与安全
-- 用户名密码注册登录，第一个注册用户自动成为管理员
+- 用户名密码注册登录，第一个注册用户自动成为超级管理员
 - 飞牛 fnOS NAS 账号一键登录（自动绑定 / 注册）
-- 管理员：用户管理、系统配置、审计日志
+- 超级管理员（第一次注册的账号）：可在「用户管理」里添加管理员、把普通用户设为管理员；超级管理员账号受保护，不能降级、禁用、删除，也不能由后台重置密码
+- 管理员：用户管理、系统配置、审计日志（普通管理员只能管理普通用户，不能添加或管理系统设置管理员）
 
 ## 安装与使用（零基础照着做）
 
@@ -176,7 +177,7 @@
 
 - 启动时弹出的**黑色命令行窗口就是服务本身**，用的时候别关它——关掉窗口，网站就停了。
 - 双击 `worklog.exe` 之所以「没反应」，是因为它是**后台服务**，不带界面；请用下面 Windows 一节的 `启动.bat`，或手动在命令行里启动。
-- 第一次打开要**注册**，第一个注册的账号自动成为**管理员**（老板）；工人可以用扫码报工（免登录），也可以被邀请进班组。
+- 第一次打开要**注册**，第一个注册的账号自动成为**超级管理员**（老板）；工人可以用扫码报工（免登录），也可以被邀请进班组。
 
 > ⚠️ **前端目录要知道**：程序会按 `./` → `./www` → `./ui` → `./static/dist` 自动寻找网页；本机压缩包通常能直接找到 `static\dist`。
 > 如果终端出现「前端目录不可用」告警，请显式带上 `-web-dir ./static/dist`（Windows 写 `-web-dir .\static\dist`），否则浏览器可能显示 404 白页。
@@ -328,31 +329,28 @@
 ### 5. 方式四：Docker（推荐 NAS / 服务器）
 
 1. **先装 Docker**：Windows / macOS 装 [Docker Desktop](https://www.docker.com/products/docker-desktop/)，Linux 用 `curl -fsSL https://get.docker.com | sh`。装完等托盘图标变绿，或 `docker info` 能正常输出再继续。
-2. **推荐用 compose**：发行目录里已经带了一份 `docker-compose.yml`，进入该目录 `docker compose up -d` 即可；下面是等价内容：
+2. **推荐用 compose**：发行目录里已经带了一份 `docker-compose.yml`（每个字段都用中文注释写清楚了）。把 compose 文件和它同级的 `data` 文件夹放在一起，进入该目录执行 `docker compose up -d` 即可；也可以下载发行版附件里的 `docker-compose.v0.9.0.yml`（钉死本版本）或 `docker-compose.latest.yml`（自动更新）。下面是等价的核心内容：
 
    ```yaml
    services:
      techfunway-worklog:
-       image: techfunways/worklog:latest
+       image: techfunways/worklog:v0.9.0
        container_name: techfunway-worklog
        ports:
          - "8909:8909"             # 左边是本机端口，右边是容器内端口，别改右边
        volumes:
-         - techfunway-worklog-data:/app/data  # 数据卷：数据库 / 上传 / 日志 / 导出都在这里
+         - ./data:/app/data             # 默认数据目录：数据库 / 上传 / 日志 / 导出都在本文件旁的 data 文件夹
        environment:
          - ENV=release
          - DATA_DIR=/app/data
        command: ["-data-dir", "/app/data", "-web-dir", "./static/dist"]   # 镜像内前端在 static/dist，已替你带好
        restart: unless-stopped
-   
-   volumes:
-     techfunway-worklog-data:
    ```
 
    ```bash
    docker compose up -d        # 启动
    docker compose logs -f      # 看日志，Ctrl+C 退出查看（不会停服务）
-   docker compose down         # 停止（数据在 techfunway-worklog-data 卷里，不会丢）
+   docker compose down         # 停止（数据在同级 ./data 文件夹里，不会丢）
    docker compose pull && docker compose up -d   # 升级
    ```
 
@@ -361,14 +359,14 @@
    ```bash
    docker run -d --name techfunway-worklog \
      -p 8909:8909 \
-     -v techfunway-worklog-data:/app/data \
+     -v "$PWD/data":/app/data \
      -e ENV=release -e DATA_DIR=/app/data \
      --restart unless-stopped \
-     techfunways/worklog:latest
+     techfunways/worklog:v0.9.0
    ```
 
 4. **端口被占用**：改冒号**左边**的数字，例如 `-p 18909:8909`，然后访问 `http://localhost:18909`。改右边（容器内端口）会导致打不开，这是最常见的错误。
-5. **数据在哪**：用的是命名卷 `techfunway-worklog-data`，`docker volume inspect techfunway-worklog-data` 能看到宿主机实际路径。**删容器不丢数据，删卷才丢。**
+5. **数据在哪**：默认就在 compose 文件旁边的 `data` 文件夹（第一次 `up -d` 自动创建）。里面是数据库、上传、日志和导出文件，**升级时别删**；彻底清空要 `docker compose down` 后手动删 `./data`（`docker compose down -v` 不会删这个绑定目录）。旧版用命名卷 `techfunway-worklog-data` 的用户，按 compose 文件顶部「旧版命名卷迁移」的说明把旧卷数据拷到 `./data` 再启动。
 
 ### 6. 方式五：飞牛 fnOS（应用中心安装包）
 
@@ -480,7 +478,7 @@ data/
 → 8909 被别的程序占了。换一个端口启动：`worklog.exe -port 18909`，然后访问 `http://localhost:18909`。
 
 **④ 忘记管理员密码**
-→ 在数据目录所在机器上执行 `worklog -data-dir ./data -reset-admin-password`，密码会被重置为 `admin123`，登录后请立刻改掉。
+→ 在数据目录所在机器上执行 `worklog -data-dir ./data -reset-admin-password`，会把第一次注册的超级管理员密码重置为 `admin123`，登录后请立刻改掉。超级管理员账号受保护，后台的「重置密码」按钮不作用于它。
 
 **⑤ 手机怎么访问**
 → 手机和电脑连**同一个 WiFi**，在手机浏览器打开 `http://<电脑的局域网IP>:8909`，例如 `http://192.0.2.10:8909`。查本机 IP：Windows 命令行输入 `ipconfig`，找「IPv4 地址」；macOS / Linux 用 `ifconfig` 或 `ip addr`。

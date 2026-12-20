@@ -13,7 +13,7 @@
           <div class="flex items-center gap-2 mt-2">
             <span class="badge bg-white/20 text-white backdrop-blur">
               <svg class="w-3 h-3" fill="currentColor" viewBox="0 0 20 20"><path d="M10 1l2.39 4.84L18 6.66l-4 3.9.94 5.5L10 13.5l-4.94 2.56.94-5.5-4-3.9 5.61-.82L10 1z"/></svg>
-              {{ authStore.isAdmin ? '管理员' : '普通用户' }}
+              {{ authStore.isSuperAdmin ? '超级管理员' : authStore.isAdmin ? '管理员' : '普通用户' }}
             </span>
             <span class="text-white/70 text-sm">@{{ authStore.user?.username }}</span>
           </div>

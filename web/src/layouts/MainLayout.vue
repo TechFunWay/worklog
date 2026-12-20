@@ -11,11 +11,11 @@
     <!-- Sidebar -->
     <aside
       :class="[
-        'fixed inset-y-0 left-0 z-40 w-[min(19rem,85vw)] lg:w-72 transform transition-transform duration-300 ease-out lg:translate-x-0',
+        'app-sidebar fixed inset-y-0 left-0 z-40 w-[min(17rem,78vw)] lg:w-60 p-3 pr-0 lg:pr-3 transform transition-transform duration-300 ease-out lg:translate-x-0',
         sidebarOpen ? 'translate-x-0' : '-translate-x-full'
       ]"
     >
-      <div class="h-full m-3 mr-0 lg:mr-3 rounded-2xl surface flex flex-col overflow-hidden">
+      <div class="h-full rounded-2xl surface flex flex-col overflow-hidden">
         <!-- Brand -->
         <div class="flex items-center gap-2.5 h-16 px-5 border-b border-border">
           <div class="w-10 h-10 rounded-xl bg-brand-gradient flex items-center justify-center shadow-glow shrink-0 overflow-hidden">
@@ -80,33 +80,6 @@
           </template>
         </nav>
 
-        <!-- User card -->
-        <div class="p-3 border-t border-border">
-          <div class="flex items-center gap-2.5 p-2 rounded-xl bg-muted">
-            <div class="w-9 h-9 rounded-full bg-brand-gradient flex items-center justify-center text-white font-bold text-sm shrink-0">
-              {{ userInitial }}
-            </div>
-            <div class="min-w-0 flex-1">
-              <div class="text-sm font-semibold text-foreground truncate">{{ authStore.user?.username }}</div>
-              <div class="text-xs text-muted-foreground">{{ authStore.isAdmin ? '管理员' : '普通用户' }}</div>
-            </div>
-            <button
-              @click="handleLogout"
-              title="退出登录"
-              class="p-2 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
-            >
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
-            </button>
-          </div>
-        </div>
-
-        <!-- Version -->
-        <div class="px-3 pb-2 flex justify-center">
-          <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-muted text-muted-foreground border border-border/50" :title="versionTitle">
-            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
-            {{ versionInfo }}
-          </span>
-        </div>
       </div>
     </aside>
 
@@ -117,7 +90,7 @@
     </transition>
 
     <!-- Main column -->
-    <div class="flex-1 flex flex-col min-h-dvh min-w-0 lg:pl-72">
+    <div class="flex-1 flex flex-col min-h-dvh min-w-0 lg:pl-60">
       <header class="app-header sticky top-0 z-20 px-3 sm:px-4 lg:px-8 pt-2 sm:pt-3">
         <div class="h-11 sm:h-16 flex items-center justify-between px-3 sm:px-6 rounded-xl sm:rounded-2xl surface">
           <div class="flex items-center gap-2 sm:gap-3 min-w-0">
@@ -140,19 +113,25 @@
 
             <!-- user dropdown -->
             <div class="relative" ref="menuRef">
+              <!-- 登录后的个人中心 / 个人信息入口：右上角头像账号菜单 -->
               <button
                 @click="menuOpen = !menuOpen"
                 class="flex items-center gap-2.5 pl-1 pr-2 py-1 rounded-xl hover:bg-muted transition-colors"
+                title="个人中心"
+                aria-label="个人中心"
               >
                 <div class="w-9 h-9 rounded-full bg-brand-gradient flex items-center justify-center text-white font-bold text-sm">{{ userInitial }}</div>
-                <span class="hidden sm:block text-sm font-medium text-foreground">{{ authStore.user?.username }}</span>
+                <span class="hidden sm:flex flex-col items-start leading-tight">
+                  <span class="max-w-[8rem] truncate text-sm font-medium text-foreground">{{ authStore.user?.username }}</span>
+                  <span class="text-[10px] text-muted-foreground">{{ roleText }}</span>
+                </span>
                 <svg class="hidden sm:block w-4 h-4 text-muted-foreground transition-transform" :class="menuOpen ? 'rotate-180' : ''" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"/></svg>
               </button>
               <transition enter-active-class="transition duration-150 ease-out" enter-from-class="opacity-0 scale-95 -translate-y-1" leave-active-class="transition duration-100" leave-to-class="opacity-0 scale-95 -translate-y-1">
                 <div v-if="menuOpen" class="absolute right-0 mt-2 w-56 rounded-2xl surface shadow-card p-2 origin-top-right">
                   <div class="px-3 py-2.5 mb-1 border-b border-border">
                     <div class="text-sm font-semibold text-foreground truncate">{{ authStore.user?.username }}</div>
-                    <div class="text-xs text-muted-foreground">{{ authStore.isAdmin ? '管理员' : '普通用户' }}</div>
+                    <div class="text-xs text-muted-foreground">{{ roleText }}</div>
                   </div>
                   <RouterLink to="/admin/profile" @click="menuOpen = false" class="menu-item">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>
@@ -199,6 +178,7 @@
 
     <!-- Mobile bottom nav -->
     <nav
+      ref="bottomNavRef"
       class="mobile-bottom-nav fixed inset-x-0 bottom-0 z-40 lg:hidden grid grid-cols-5 border-t border-border"
       :style="{ paddingBottom: 'var(--app-bottom-inset)' }"
     >
@@ -208,6 +188,7 @@
         :to="item.to"
         class="relative flex flex-col items-center justify-center gap-0 py-1 text-[10px] font-semibold min-h-11 sm:min-h-14 sm:text-[11px] sm:gap-0.5 sm:py-2"
         :class="isActive(item.to) ? 'text-brand-600 dark:text-brand-400' : 'text-muted-foreground'"
+        @click="sidebarOpen = false"
       >
         <span class="w-6 h-6 block" v-html="item.icon"></span>
         {{ item.label }}
@@ -273,9 +254,35 @@ const isBoss = computed(() => worklogStore.isBoss)
 const sidebarOpen = ref(false)
 const menuOpen = ref(false)
 const menuRef = ref<HTMLElement | null>(null)
-const versionInfo = ref('')
-// 悬停可看完整构建信息（内部包名、构建时间、提交号），不占界面空间
-const versionTitle = ref('')
+const bottomNavRef = ref<HTMLElement | null>(null)
+let bottomNavResize: ResizeObserver | null = null
+const roleText = computed(() =>
+  authStore.isSuperAdmin ? '超级管理员' : authStore.isAdmin ? '管理员' : '普通用户'
+)
+
+// 手机端侧栏抽屉止于底部导航上沿：把底栏的实测高度（已含 --app-bottom-inset）
+// 写进 CSS 变量，断点 / 旋转 / 手调底部预留变化时都会自动跟随。
+function syncBottomNavHeight() {
+  const el = bottomNavRef.value
+  if (!el) return
+  document.documentElement.style.setProperty('--app-bottom-nav-height', `${Math.round(el.getBoundingClientRect().height)}px`)
+}
+
+onMounted(() => {
+  syncBottomNavHeight()
+  window.addEventListener('resize', syncBottomNavHeight)
+  if (typeof ResizeObserver !== 'undefined' && bottomNavRef.value) {
+    bottomNavResize = new ResizeObserver(syncBottomNavHeight)
+    bottomNavResize.observe(bottomNavRef.value)
+  }
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncBottomNavHeight)
+  bottomNavResize?.disconnect()
+  bottomNavResize = null
+  document.documentElement.style.removeProperty('--app-bottom-nav-height')
+})
 
 onMounted(async () => {
   // 强制刷新角色上下文：退出后换另一个账号登录时组件会重新挂载，但 Pinia
@@ -287,10 +294,6 @@ onMounted(async () => {
     const res = await getVersion()
     if (res.data?.code === 0) {
       const d = res.data.data
-      // 侧栏顶部已经写了应用名，这里只显示版本号：
-      // appName 在飞牛包里是内部包标识（techfunway-worklog），对用户没有意义还容易露馅。
-      versionInfo.value = `${d.version}`
-      versionTitle.value = [d.appName, d.version, d.buildTime, d.gitCommit].filter(Boolean).join(' · ')
       // 赞赏提示只给班组长（老板）与系统管理员：工人登录时不提示，
       // 免得工人看到向自己募捐的横幅，老板和包工头没面子。
       if (!worklogStore.isWorker && (worklogStore.isBoss || authStore.isAdmin)) await supportStore.init(true, d)
@@ -309,7 +312,6 @@ const iconPiece = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><p
 const iconShift = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>'
 const iconData = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>'
 const iconGear = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75"/></svg>'
-const iconUser = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"/></svg>'
 
 const iconTeam = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a4 4 0 00-3-3.87M9 20H4v-2a4 4 0 013-3.87m6-1.13a4 4 0 10-4-4 4 4 0 004 4zm6-4a3 3 0 11-3-3"/></svg>'
 const iconCalendar = '<svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"/></svg>'
@@ -352,7 +354,6 @@ const navGroups = computed<{ label: string; items: NavItem[] }[]>(() => {
         { to: '/admin/team', label: '我的班组', icon: iconTeam },
         ...(isBoss.value ? [{ to: '/admin/data', label: '数据备份', icon: iconData }] : []),
         { to: '/admin/settings', label: '偏好设置', icon: iconGear },
-        { to: '/admin/profile', label: '个人资料', icon: iconUser },
       ],
     },
   ]
@@ -374,7 +375,6 @@ const navGroups = computed<{ label: string; items: NavItem[] }[]>(() => {
       items: [
         { to: '/admin/team', label: '我的班组', icon: iconTeam },
         { to: '/admin/settings', label: '偏好设置', icon: iconGear },
-        { to: '/admin/profile', label: '个人资料', icon: iconUser },
       ],
     },
   ]
@@ -516,6 +516,13 @@ onBeforeUnmount(() => {
    键盘弹出时又跟着视口重排。手机端改用近不透明底色，观感几乎无差。 */
 .mobile-bottom-nav {
   background: rgb(var(--color-surface) / 0.88);
+}
+/* 手机端侧栏抽屉止于底部导航上沿。此前 inset-y-0 一直延伸到底栏下面，
+   菜单一多，最后几项与用户卡片就被固定底栏盖住、点不到。 */
+@media (max-width: 1023px) {
+  .app-sidebar {
+    bottom: var(--app-bottom-nav-height, 45px);
+  }
 }
 @media (min-width: 1024px) {
   .mobile-bottom-nav {

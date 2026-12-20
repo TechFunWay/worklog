@@ -1,46 +1,126 @@
-# 部署文件（latest 自动更新，随发行产物分发）
-# 使用 latest 标签镜像，配合 Watchtower 自动拉取新版本并重启容器，保持始终最新。
+# =============================================================================
+# 工记 · Docker Compose 部署文件（latest + Watchtower 自动更新版）
+# =============================================================================
 #
-# 用法：
-#   cd release/<版本>
-#   docker compose -f docker-compose.latest.yml up -d
+# 【这个文件和固定版本的区别】
+#   本文件使用 latest 镜像，并多启动一个 Watchtower 容器，自动检查 Docker Hub 的新版本；
+#   发现新版后更新并重启。适合想“装上后自动跟着新版走”的人。
+#   想稳一点、不自动升级：请用固定版本 docker-compose.yml / docker-compose.v<版本>.yml。
 #
-# 镜像说明：
-#   - latest 模式需要镜像可从仓库拉取；本地构建的 latest 镜像不会自动更新，
-#     需先将 techfunways/worklog:latest 推送到镜像仓库
+# 【完全没用过 Docker 的，按这 5 步做】
+#   1. 先装 Docker Desktop（Windows / macOS）或 Docker Engine + Compose（Linux），
+#      确认终端里 docker compose version 能输出版本号。
+#   2. 把本文件放在自己准备的一个文件夹里，用命令行进入这个文件夹。
+#   3. 执行：docker compose -f docker-compose.latest.yml pull
+#   4. 执行：docker compose -f docker-compose.latest.yml up -d
+#   5. 浏览器打开 http://localhost:8909 （改过 ports 左边端口就用你改的那个端口）。
+#   查看状态：docker compose -f docker-compose.latest.yml ps
+#   查看日志：docker compose -f docker-compose.latest.yml logs -f techfunway-worklog
+#   （下面写 docker compose 的命令时，都记得把 -f docker-compose.latest.yml 带上。）
 #
-# Watchtower 默认每 24 小时（86400 秒）检查一次更新，仅监控 techfunway-worklog 容器，
-# 更新后自动清理旧镜像。调整检查频率请修改 watchtower 的 --interval 参数（单位：秒）。
+# 【数据放在哪里？（默认就在本文件旁边！）】
+#   默认把数据存在本文件同级的 data 文件夹：本文件在哪里，data 就在哪里。
+#   文件夹会在第一次 up -d 时自动创建；里面是数据库、上传文件、日志和导出文件，请一起备份。
+#   - 保留数据升级：本文件的 Watchtower 会自动做；想手动就 docker compose pull + up -d。
+#   - 彻底清空、重新开始（会丢掉全部数据，先备份！）：
+#       1) 先停掉服务：docker compose -f docker-compose.latest.yml down
+#       2) 删除本文件旁边的 data 文件夹（Windows 在文件管理器里删；macOS/Linux：rm -rf ./data）
+#       3) 再启动：docker compose -f docker-compose.latest.yml up -d
+#     注意：默认是绑定文件夹，docker compose down -v 不会删这个 data 文件夹；要手动删它。
+#   - 备份：登录应用后「数据备份」页可导出/备份数据。
+#   - 新版默认绑定目录 ./data；旧版曾用 Docker 命名卷 techfunway-worklog-data
+#     （默认实际名字带项目前缀，如 worklog_techfunway-worklog-data）。
+#     旧版本的旧卷还在，想保留旧数据请看下面的「旧版命名卷迁移」。
+#
+# 【旧版命名卷迁移（旧版用户才需要）】
+#   旧版 compose 用的是 Docker 命名卷 techfunway-worklog-data；新版默认读写本文件旁的 ./data。
+#   先在本文件目录 docker compose -f docker-compose.latest.yml down，再查一下旧卷的实际名字：
+#     docker volume ls | grep worklog
+#   把 <旧卷名> 换成查到的名字（常见为 worklog_techfunway-worklog-data），执行：
+#     docker run --rm -v <旧卷名>:/from -v "$PWD/data":/to alpine sh -c "cp -av /from/. /to/"
+#   Windows PowerShell 把 $PWD 换成当前目录完整路径，例如 D:/Docker/worklog（路径用 / 也可）。
+#   然后 docker compose -f docker-compose.latest.yml up -d。确认迁移成功后旧卷可自行 docker volume rm <旧卷名>。
+#   没有旧卷或不要旧数据：不用迁移，直接 up -d 就会新建空 ./data 文件夹。
+#
+# 【遇到问题】
+#   - 端口被占用（bind: address already in use）：把下面 ports 左边的 8909 改成 8910 等空端口。
+#   - 拉不到镜像：先确认能访问 Docker Hub，或看 docker compose pull 的报错。
+#   - 打不开页面：先 docker compose ps 看是否 Running，再 docker compose logs --tail 100 techfunway-worklog。
+#   - 升级后起不来：看 docker compose logs techfunway-worklog；Watchtower 的日志是 docker compose logs watchtower。
+#   - 本文件里 # 开头都是注释，Docker 会忽略；要启用某条被注释的配置，删掉行首的“# ”。
+# =============================================================================
+
+# Compose 文件格式版本。Docker Compose v2 会忽略它，保持原样即可。
+version: '3.8'
+
+# 本文件要启动的容器服务列表（下面两个缩进块：worklog 主程序 + watchtower 自动更新器）。
 services:
   techfunway-worklog:
+    # latest 标签镜像：一直跟着仓库最新版；自动更新交给下面的 watchtower。
     image: techfunways/worklog:latest
+
+    # 容器名字，在 Docker Desktop 和 docker ps 里看到的就是它。同机不能和别的容器重名。
     container_name: techfunway-worklog
+
+    # 端口映射 "宿主机端口:容器内端口"。
+    # 左边是浏览器访问用端口，可以改；右边是容器里的应用端口，默认 8909，通常不要动。
+    # 左边被占用就改成 "8910:8909"：浏览器访问 http://localhost:8910。
     ports:
       - "8909:8909"
+
+    # 数据绑定挂载 "宿主机文件夹:容器内目录"。
+    # 默认挂本文件同级的 ./data 文件夹（Docker 会自动创建），数据库、上传文件、日志和导出文件都在这里。
+    # 删除本文件旁边的 data 文件夹并重启，就是全新空数据；升级时别删它。
+    # 右边 /app/data 必须和 environment 的 DATA_DIR 一致，一般不要改。
     volumes:
-      # 数据库、上传文件、日志和配置均持久化在此卷中。
-      - techfunway-worklog-data:/app/data
+      - ./data:/app/data
+
+    # 环境变量（KEY=值）。上面的默认值不写也行。要启用被注释的项：删掉行首“# - ”里的“# ”。
     environment:
+      # 运行日志模式：release = 正式使用（默认，推荐）；debug = 排查问题用，日志更详细。
       - ENV=release
+
+      # 容器内的数据目录。必须和上面 volumes 的右侧（/app/data）一致；一般不要改。
       - DATA_DIR=/app/data
+
+      # 对外公开接口每分钟限流次数，0 = 不限。默认 20。
+      # - RATE_LIMIT=20
+
+      # 允许跨域访问的来源，* = 全部允许。
+      # - CORS_ORIGIN=*
+
+      # 日志保留天数，0 = 永久保留。
+      # - LOG_RETENTION_DAYS=30
+
+    # 启动命令：-data-dir 必须与上面 DATA_DIR 一致；-web-dir 是镜像里前端文件的路径，一般不要改。
     command: ["-data-dir", "/app/data", "-web-dir", "./static/dist"]
+
+    # 容器退出后自动重启：unless-stopped = 除非你手动停止，否则总是自动重启（推荐）。不想自动重启可改 no。
     restart: unless-stopped
 
   # Watchtower：监控工记容器，发现新镜像自动拉取并滚动重启。
   watchtower:
     # 镜像用 nickfedor/watchtower 而不是 containrrr/watchtower：后者已停止维护，
     # 最后的镜像停在 2023-11（Docker API 1.25），在 Docker 24+ 上会一直报
-    # 「client version 1.25 is too old. Minimum supported API version is 1.40」
-    # 并无限重启（2026-12-02 实测）。nickfedor 是原项目的活跃分支，已适配新 API。
+    # 「client version 1.25 is too old. Minimum supported API version is 1.40」并无限重启（实测）。
+    # nickfedor 是原项目的活跃分支，已适配新 API。
     image: nickfedor/watchtower:latest
+
+    # Watchtower 的容器名，在 docker ps 里看到的就是它。同机不能和别的容器重名。
     container_name: techfunway-worklog-watchtower
+
+    # 把宿主机 Docker 的套接字挂进容器，Watchtower 才能检查并重启上面的容器。
+    # 右边容器内路径固定；左边 /var/run/docker.sock 是 Docker 默认套接字位置。
+    # 仅 Linux / Docker Desktop 可用；Windows 的 Docker Desktop 也适用这条路径。
+    # 安全提示：拿到这个套接字等于能用 Docker，只有你自己的机器才用。
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
-    # --cleanup：更新后删除旧镜像
-    # --interval 86400：检查间隔（秒），86400 = 24 小时
-    # techfunway-worklog：仅监控该容器，不影响宿主机上其他容器
-    command: --cleanup --interval 86400 techfunway-worklog
-    restart: unless-stopped
 
-volumes:
-  techfunway-worklog-data:
+    # Watchtower 启动参数：
+    #   --cleanup            更新后删除旧镜像，节省磁盘
+    #   --interval 86400     检查间隔（秒），86400 = 24 小时；想看更勤就改小
+    #   techfunway-worklog   只监控这个容器，不影响宿主机上其它容器
+    command: --cleanup --interval 86400 techfunway-worklog
+
+    # 容器退出后自动重启：unless-stopped = 除非你手动停止，否则总是自动重启（推荐）。不想自动重启可改 no。
+    restart: unless-stopped

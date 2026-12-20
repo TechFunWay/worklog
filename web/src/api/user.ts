@@ -9,6 +9,11 @@ export function getUserStats() {
   return request.get('/api/users/stats')
 }
 
+// 超级管理员在后台直接添加管理员（role 省略时后端按 admin 创建）。
+export function createUser(data: { username: string; password: string; role?: 'admin' | 'user' }) {
+  return request.post('/api/users', data)
+}
+
 export function updateUser(id: number, data: Record<string, any>) {
   return request.put(`/api/users/${id}`, data)
 }

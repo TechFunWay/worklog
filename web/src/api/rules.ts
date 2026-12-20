@@ -2,7 +2,7 @@ import request from "./request"
 
 export type RuleType = "shift_conversion" | "photo_attendance"
 export type RuleScopeType = "global" | "team" | "project" | "worker"
-export type RoundingMode = "ceil" | "floor" | "round"
+export type RoundingMode = "ceil" | "floor" | "round" | "half"
 
 export interface ShiftConversionParams {
   hours_per_day: number

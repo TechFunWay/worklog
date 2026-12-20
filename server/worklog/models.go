@@ -158,14 +158,15 @@ type WorkRecord struct {
 	OvertimeHours      string `json:"overtime_hours"`
 	OvertimeDays       string `json:"overtime_days"`
 	OvertimeMultiplier string `json:"overtime_multiplier"`
-	// 工时统计（hour2day_split）专用快照：正常/加班工时、各自基数、整数天与取整方式。
-	NormalHours         string `json:"normal_hours"`
-	NormalHoursPerDay   string `json:"normal_hours_per_day"`
-	OvertimeHoursPerDay string `json:"overtime_hours_per_day"`
-	NormalDays          int64  `json:"normal_days"`
-	OvertimeDayCount    int64  `json:"overtime_day_count"`
-	TotalDays           int64  `json:"total_days"`
-	RoundingMode        string `json:"rounding_mode"`
+	// 工时统计（hour2day_split）专用快照：正常/加班工时、各自基数、天数与取整方式。
+	// 天数用 float64：rounding_mode=half（按半天计，GitHub issue #1）时会出现 0.5 天。
+	NormalHours         string  `json:"normal_hours"`
+	NormalHoursPerDay   string  `json:"normal_hours_per_day"`
+	OvertimeHoursPerDay string  `json:"overtime_hours_per_day"`
+	NormalDays          float64 `json:"normal_days"`
+	OvertimeDayCount    float64 `json:"overtime_day_count"`
+	TotalDays           float64 `json:"total_days"`
+	RoundingMode        string  `json:"rounding_mode"`
 	RuleID              *uint  `gorm:"index" json:"rule_id"`
 	RuleVersion         int    `json:"rule_version"`
 	RuleSnapshot        string `json:"rule_snapshot"`

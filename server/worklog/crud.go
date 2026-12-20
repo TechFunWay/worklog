@@ -976,7 +976,7 @@ func recordsByDate(db *gorm.DB) gin.HandlerFunc {
 					days += parseFloat(r.ConvertedDays)
 					hours += parseFloat(r.Quantity)
 				case TypeHour2DaySplit:
-					days += float64(r.TotalDays)
+					days += r.TotalDays
 					hours += parseFloat(r.Quantity)
 				case TypePiece:
 					pieces += parseFloat(r.Quantity)

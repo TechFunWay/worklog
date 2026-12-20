@@ -404,9 +404,9 @@ type reconcileItem struct {
 	Rest           bool    `json:"rest"`
 	NormalHours    string  `json:"normal_hours,omitempty"`
 	OvertimeHours  string  `json:"overtime_hours,omitempty"`
-	NormalDays     int64   `json:"normal_days,omitempty"`
-	OvertimeDays   int64   `json:"overtime_days,omitempty"`
-	TotalDays      int64   `json:"total_days,omitempty"`
+	NormalDays     float64 `json:"normal_days,omitempty"`
+	OvertimeDays   float64 `json:"overtime_days,omitempty"`
+	TotalDays      float64 `json:"total_days,omitempty"`
 	RoundingMode   string  `json:"rounding_mode,omitempty"`
 }
 

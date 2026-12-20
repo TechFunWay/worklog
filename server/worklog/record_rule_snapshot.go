@@ -63,9 +63,6 @@ func validatePreservedRuleInput(db *gorm.DB, uid uint, in *recordInput, rec *Wor
 	if price <= 0 || price > maxUnitPriceCents {
 		return fmt.Errorf("请填写正确的日单价")
 	}
-	if old.Type == TypeHour2DaySplit && price > 0 && old.TotalDays > int64(^uint64(0)>>1)/price {
-		return fmt.Errorf("工钱超出范围")
-	}
 	subsidy := int64(0)
 	if in.SubsidyCents != nil {
 		subsidy = *in.SubsidyCents
@@ -112,7 +109,12 @@ func preserveUnchangedRuleSnapshot(rec *WorkRecord, old WorkRecord, in *recordIn
 		rec.NormalHours, rec.NormalHoursPerDay, rec.OvertimeHoursPerDay = old.NormalHours, old.NormalHoursPerDay, old.OvertimeHoursPerDay
 		rec.NormalDays, rec.OvertimeDayCount, rec.TotalDays, rec.RoundingMode = old.NormalDays, old.OvertimeDayCount, old.TotalDays, old.RoundingMode
 		rec.RuleID, rec.RuleVersion, rec.RuleSnapshot = old.RuleID, old.RuleVersion, old.RuleSnapshot
-		rec.WageCents = old.TotalDays * rec.UnitPriceCents
+		// 天数可能是 0.5 的整数倍（按半天计），用精确有理数算工钱并四舍五入到分。
+		wage, err := computeAmountCentsChecked(new(big.Rat).SetFloat64(old.TotalDays), rec.UnitPriceCents)
+		if err != nil {
+			return err
+		}
+		rec.WageCents = wage
 	case TypeHour2Day:
 		if !sameRatText(in.Quantity, old.Quantity) {
 			return nil
